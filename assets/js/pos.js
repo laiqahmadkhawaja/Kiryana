@@ -304,6 +304,8 @@ function resetBill() {
     }
     document.getElementById('billDiscountInput').value = '0';
     document.getElementById('cashTenderedInput').value = '';
+    const modalPaidEl = document.getElementById('modalPaidAmount');
+    if (modalPaidEl) modalPaidEl.value = '';
     document.getElementById('changeReturnAmount').innerText = 'Rs. 0.00';
     updateCustomerBadge();
     renderCartTable();
@@ -378,10 +380,13 @@ function triggerCheckout() {
             paymentMethodSelect.value = 'Cash';
         }
 
-        // Default cash amount to grand total if empty or if walk-in customer has less than total
+        // Carry over Tendered cash from main screen if entered; otherwise default to grand total
         const modalCash = document.getElementById('modalPaidAmount');
-        const currentPaid = parseFloat(modalCash.value) || 0;
-        if (!modalCash.value || currentPaid === 0 || (isWalkIn && currentPaid < grandTotal)) {
+        const cashTenderedEl = document.getElementById('cashTenderedInput');
+        const hasTendered = cashTenderedEl && cashTenderedEl.value.trim() !== '';
+        if (hasTendered) {
+            modalCash.value = cashTenderedEl.value;
+        } else {
             modalCash.value = grandTotal;
         }
         updateModalChange();
@@ -400,9 +405,16 @@ function triggerCheckout() {
 // Update Modal Change
 function updateModalChange() {
     const total = parseFloat(document.getElementById('modalTotalAmount').innerText.replace('Rs. ', '')) || 0;
-    const paid = parseFloat(document.getElementById('modalPaidAmount').value) || 0;
+    const modalPaidInput = document.getElementById('modalPaidAmount');
+    const paid = parseFloat(modalPaidInput.value) || 0;
     const change = Math.max(0, paid - total);
     const balance = Math.max(0, total - paid);
+
+    const cashTenderedEl = document.getElementById('cashTenderedInput');
+    if (cashTenderedEl) {
+        cashTenderedEl.value = modalPaidInput.value;
+        calculateChange();
+    }
 
     document.getElementById('modalChangeAmount').innerText = 'Rs. ' + change.toFixed(2);
     document.getElementById('modalBalanceAmount').innerText = 'Rs. ' + balance.toFixed(2);
@@ -528,6 +540,8 @@ function processSale(paymentMethodOverride = null) {
             }
             document.getElementById('billDiscountInput').value = '0';
             document.getElementById('cashTenderedInput').value = '';
+            const modalPaidEl = document.getElementById('modalPaidAmount');
+            if (modalPaidEl) modalPaidEl.value = '';
             updateCustomerBadge();
             renderCartTable();
 

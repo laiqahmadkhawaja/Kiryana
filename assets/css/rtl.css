@@ -93,10 +93,14 @@ body[dir="rtl"] .badge {
 
 /* POS Cards and Grid */
 body[dir="rtl"] .pos-card-name {
-    line-height: 1.8;
-    height: 48px;
-    font-size: 0.95rem;
-    overflow: hidden;
+    display: block;
+    -webkit-line-clamp: unset;
+    line-height: 1.95;
+    height: auto;
+    min-height: 60px;
+    font-size: 1rem;
+    overflow: visible;
+    padding: 2px 0 6px;
 }
 
 body[dir="rtl"] .pos-card-stock {
