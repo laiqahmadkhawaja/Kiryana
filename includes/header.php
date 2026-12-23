@@ -35,14 +35,14 @@ $currency = get_setting('currency_symbol', 'Rs.');
 <body dir="<?php echo $is_rtl ? 'rtl' : 'ltr'; ?>">
 
 <!-- Top Navigation Bar -->
-<header class="top-navbar px-3 d-flex align-items-center justify-content-between">
-    <div class="d-flex align-items-center gap-3">
-        <button class="btn btn-sm btn-outline-secondary d-md-none" type="button" id="sidebarToggle">
+<header class="top-navbar px-2 px-md-3 d-flex align-items-center justify-content-between gap-2">
+    <div class="d-flex align-items-center gap-2 gap-md-3" style="min-width: 0;">
+        <button class="btn btn-sm btn-outline-secondary d-md-none flex-shrink-0" type="button" id="sidebarToggle" aria-label="Toggle navigation" aria-controls="appSidebar" aria-expanded="false">
             <i class="bi bi-list fs-5"></i>
         </button>
-        <a href="index.php" class="text-decoration-none d-flex align-items-center gap-2">
-            <span class="fs-4 text-success"><i class="bi bi-shop"></i></span>
-            <span class="brand-text"><?php echo htmlspecialchars($store_name); ?></span>
+        <a href="index.php" class="text-decoration-none d-flex align-items-center gap-2" style="min-width: 0;">
+            <span class="fs-4 text-success flex-shrink-0"><i class="bi bi-shop"></i></span>
+            <span class="brand-text text-truncate"><?php echo htmlspecialchars($store_name); ?></span>
         </a>
     </div>
 
@@ -66,9 +66,9 @@ $currency = get_setting('currency_symbol', 'Rs.');
     </div>
 
     <!-- Right Controls -->
-    <div class="d-flex align-items-center gap-2">
+    <div class="d-flex align-items-center gap-1 gap-sm-2 flex-shrink-0">
         <!-- POS Quick Button -->
-        <a href="pos.php" class="btn btn-success btn-sm fw-bold px-3 shadow-sm d-flex align-items-center gap-1">
+        <a href="pos.php" class="btn btn-success btn-sm fw-bold px-2 px-sm-3 shadow-sm d-flex align-items-center gap-1">
             <i class="bi bi-calculator"></i>
             <span class="d-none d-sm-inline"><?php echo __('pos'); ?></span>
         </a>

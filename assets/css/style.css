@@ -121,6 +121,63 @@ body {
     overflow-x: hidden;
     overflow-y: auto;
     height: calc(100vh - 60px);
+    min-width: 0;
+}
+
+.sidebar-backdrop {
+    display: none;
+}
+
+@media (max-width: 767.98px) {
+    .app-wrapper {
+        display: block;
+        height: auto;
+        min-height: calc(100vh - 60px);
+        overflow: visible;
+    }
+
+    .sidebar {
+        position: fixed;
+        top: 60px;
+        bottom: 0;
+        left: 0;
+        width: 260px;
+        max-width: 82vw;
+        height: calc(100vh - 60px);
+        z-index: 1050;
+        transform: translateX(-100%);
+        transition: transform 0.25s ease;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+    }
+
+    .sidebar.show {
+        transform: translateX(0);
+    }
+
+    .sidebar-backdrop.show {
+        display: block;
+        position: fixed;
+        inset: 60px 0 0 0;
+        background: rgba(15, 23, 42, 0.45);
+        z-index: 1040;
+    }
+
+    body.sidebar-open {
+        overflow: hidden;
+    }
+
+    .main-content {
+        width: 100%;
+        height: auto;
+        min-height: calc(100vh - 60px);
+        padding: 14px;
+    }
+
+    .brand-text {
+        font-size: 0.95rem;
+        display: block;
+        max-width: 100%;
+    }
 }
 
 /* Dashboard Cards */

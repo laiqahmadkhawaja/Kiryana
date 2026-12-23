@@ -3,6 +3,7 @@
 ?>
 </main>
 </div> <!-- End app-wrapper -->
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
 <!-- Bootstrap 5.3 Bundle JS with Popper -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
@@ -15,16 +16,53 @@
 
 <script>
 // Sidebar Toggle for Mobile
-const sidebarToggle = document.getElementById('sidebarToggle');
-if (sidebarToggle) {
-    sidebarToggle.addEventListener('click', function() {
-        const sidebar = document.getElementById('appSidebar');
-        sidebar.classList.toggle('d-block');
-        sidebar.classList.toggle('position-fixed');
-        sidebar.classList.toggle('h-100');
-        sidebar.style.zIndex = '1050';
+(function() {
+    const sidebarToggle = document.getElementById('sidebarToggle');
+    const sidebar = document.getElementById('appSidebar');
+    const backdrop = document.getElementById('sidebarBackdrop');
+
+    function closeSidebar() {
+        if (!sidebar) return;
+        sidebar.classList.remove('show');
+        if (backdrop) backdrop.classList.remove('show');
+        if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', 'false');
+        document.body.classList.remove('sidebar-open');
+    }
+
+    function openSidebar() {
+        if (!sidebar) return;
+        sidebar.classList.add('show');
+        if (backdrop) backdrop.classList.add('show');
+        if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', 'true');
+        document.body.classList.add('sidebar-open');
+    }
+
+    if (sidebarToggle && sidebar) {
+        sidebarToggle.addEventListener('click', function() {
+            if (sidebar.classList.contains('show')) {
+                closeSidebar();
+            } else {
+                openSidebar();
+            }
+        });
+    }
+
+    if (backdrop) {
+        backdrop.addEventListener('click', closeSidebar);
+    }
+
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && sidebar && sidebar.classList.contains('show')) {
+            closeSidebar();
+        }
     });
-}
+
+    window.addEventListener('resize', function() {
+        if (window.innerWidth >= 768 && sidebar && sidebar.classList.contains('show')) {
+            closeSidebar();
+        }
+    });
+})();
 
 // Live Clock Updater
 function updateClock() {

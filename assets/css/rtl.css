@@ -109,6 +109,23 @@ body[dir="rtl"] .brand-text {
     line-height: 1.9;
 }
 
+@media (max-width: 767.98px) {
+    body[dir="rtl"] .sidebar {
+        left: auto;
+        right: 0;
+        transform: translateX(100%);
+    }
+
+    body[dir="rtl"] .sidebar.show {
+        transform: translateX(0);
+    }
+
+    body[dir="rtl"] .brand-text {
+        font-size: 0.95rem;
+        line-height: 1.75;
+    }
+}
+
 /* Alignment Utilities in RTL */
 body[dir="rtl"] .text-end {
     text-align: left !important;
