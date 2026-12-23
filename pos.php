@@ -93,7 +93,7 @@ require_once __DIR__ . '/includes/header.php';
             <!-- Customer Selection -->
             <div class="input-group input-group-sm mb-1">
                 <span class="input-group-text"><i class="bi bi-person"></i></span>
-                <select id="posCustomerSelect" class="form-select fw-medium">
+                <select id="posCustomerSelect" class="form-select fw-medium" data-searchable="true">
                     <option value="0">عام خریدار (Walk-in Cash Customer)</option>
                     <!-- Populated via AJAX -->
                 </select>
@@ -405,6 +405,9 @@ function submitQuickCustomer() {
             opt.innerText = `${data.customer.name} (${data.customer.phone || ''}) - بقایا: Rs. 0.00`;
             opt.selected = true;
             select.appendChild(opt);
+            if (typeof syncSearchableSelect === 'function') {
+                syncSearchableSelect(select, data.customer.id);
+            }
 
             selectedCustomer = data.customer;
             customersList.push(data.customer);

@@ -98,7 +98,7 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                     <div class="mb-3">
                         <label class="form-label fw-bold small">پراڈکٹ منتخب کریں *</label>
-                        <select name="product_id" id="adjProductSelect" class="form-select form-select-lg" required onchange="updateStockHint()">
+                        <select name="product_id" id="adjProductSelect" class="form-select form-select-lg" data-searchable="true" required onchange="updateStockHint()">
                             <option value="">منتخب کریں...</option>
                             <?php foreach ($products as $p): ?>
                                 <option value="<?php echo $p['id']; ?>" data-stock="<?php echo $p['current_stock']; ?>" data-unit="<?php echo $p['unit_symbol']; ?>" <?php echo $pre_product_id == $p['id'] ? 'selected' : ''; ?>>

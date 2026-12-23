@@ -48,7 +48,7 @@ require_once __DIR__ . '/includes/sidebar.php';
     <div class="card-body p-3">
         <form method="GET" action="purchases.php" class="row g-2 align-items-center">
             <div class="col-12 col-md-4">
-                <select name="supplier_id" class="form-select">
+                <select name="supplier_id" class="form-select" data-searchable="true">
                     <option value="0">تمام سپلائرز (All Suppliers)</option>
                     <?php foreach ($suppliers as $s): ?>
                         <option value="<?php echo $s['id']; ?>" <?php echo $supp_id == $s['id'] ? 'selected' : ''; ?>>

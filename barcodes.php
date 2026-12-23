@@ -42,7 +42,7 @@ require_once __DIR__ . '/includes/sidebar.php';
         <form method="GET" action="barcodes.php" class="row g-2 align-items-center">
             <div class="col-12 col-md-5">
                 <label class="form-label small fw-bold">پراڈکٹ منتخب کریں:</label>
-                <select name="product_id" class="form-select" onchange="this.form.submit()">
+                <select name="product_id" class="form-select" data-searchable="true" onchange="this.form.submit()">
                     <option value="">منتخب کریں...</option>
                     <?php foreach ($products as $p): ?>
                         <option value="<?php echo $p['id']; ?>" <?php echo $selected_product_id == $p['id'] ? 'selected' : ''; ?>>

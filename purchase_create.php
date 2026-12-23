@@ -143,7 +143,7 @@ require_once __DIR__ . '/includes/sidebar.php';
             <div class="row g-3">
                 <div class="col-12 col-md-4">
                     <label class="form-label fw-bold small">سپلائر منتخب کریں *</label>
-                    <select name="supplier_id" id="suppSelect" class="form-select form-select-lg" required onchange="showSupplierBalance()">
+                    <select name="supplier_id" id="suppSelect" class="form-select form-select-lg" data-searchable="true" required onchange="showSupplierBalance()">
                         <option value="">منتخب کریں...</option>
                         <?php foreach ($suppliers as $s): ?>
                             <option value="<?php echo $s['id']; ?>" data-balance="<?php echo $s['current_balance']; ?>">
@@ -274,7 +274,7 @@ function addPurchaseRow() {
 
     tr.innerHTML = `
         <td>
-            <select name="items[${rowCount}][product_id]" class="form-select form-select-sm" required onchange="onProductSelect(${rowCount}, this)">
+            <select name="items[${rowCount}][product_id]" class="form-select form-select-sm" data-searchable="true" required onchange="onProductSelect(${rowCount}, this)">
                 ${options}
             </select>
         </td>

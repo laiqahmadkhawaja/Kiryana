@@ -7,6 +7,8 @@
 
 <!-- Bootstrap 5.3 Bundle JS with Popper -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<!-- Tom Select JS (Searchable Select) -->
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
 <!-- Chart.js for reports -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <!-- App JS -->

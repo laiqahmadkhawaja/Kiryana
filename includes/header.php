@@ -26,6 +26,8 @@ $currency = get_setting('currency_symbol', 'Rs.');
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <!-- Tom Select (Searchable Select) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css">
     <!-- App Custom CSS -->
     <link rel="stylesheet" href="assets/css/style.css">
     <?php if ($is_rtl): ?>

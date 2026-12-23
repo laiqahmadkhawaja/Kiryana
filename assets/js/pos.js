@@ -296,7 +296,12 @@ function resetBill() {
     }
     cart = [];
     selectedCustomer = null;
-    document.getElementById('posCustomerSelect').value = '0';
+    const custSel = document.getElementById('posCustomerSelect');
+    if (typeof syncSearchableSelect === 'function') {
+        syncSearchableSelect(custSel, '0');
+    } else if (custSel) {
+        custSel.value = '0';
+    }
     document.getElementById('billDiscountInput').value = '0';
     document.getElementById('cashTenderedInput').value = '';
     document.getElementById('changeReturnAmount').innerText = 'Rs. 0.00';
@@ -515,7 +520,12 @@ function processSale(paymentMethodOverride = null) {
             // Reset cart
             cart = [];
             selectedCustomer = null;
-            document.getElementById('posCustomerSelect').value = '0';
+            const custSel = document.getElementById('posCustomerSelect');
+            if (typeof syncSearchableSelect === 'function') {
+                syncSearchableSelect(custSel, '0');
+            } else if (custSel) {
+                custSel.value = '0';
+            }
             document.getElementById('billDiscountInput').value = '0';
             document.getElementById('cashTenderedInput').value = '';
             updateCustomerBadge();
@@ -555,6 +565,9 @@ function loadCustomers() {
                         data.customers.map(c => `
                             <option value="${c.id}">${c.name} (${c.phone || 'No phone'}) - بقایا: Rs. ${parseFloat(c.current_balance).toFixed(2)}</option>
                         `).join('');
+                    if (typeof syncSearchableSelect === 'function') {
+                        syncSearchableSelect(select);
+                    }
                 }
             }
         });
@@ -656,7 +669,12 @@ function resumeHeldBill(holdId) {
                 if (bill) {
                     cart = bill.items;
                     if (bill.customer_id > 0) {
-                        document.getElementById('posCustomerSelect').value = bill.customer_id;
+                        const custSel = document.getElementById('posCustomerSelect');
+                        if (typeof syncSearchableSelect === 'function') {
+                            syncSearchableSelect(custSel, bill.customer_id);
+                        } else if (custSel) {
+                            custSel.value = bill.customer_id;
+                        }
                         selectedCustomer = customersList.find(c => c.id == bill.customer_id) || null;
                         updateCustomerBadge();
                     }
