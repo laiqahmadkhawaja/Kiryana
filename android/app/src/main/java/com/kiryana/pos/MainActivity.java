@@ -1,5 +1,6 @@
 package com.kiryana.pos;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -12,6 +13,7 @@ import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.view.Gravity;
 import android.view.View;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -24,7 +26,10 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
 import org.json.JSONObject;
 
@@ -50,6 +55,7 @@ import java.util.zip.ZipInputStream;
 public class MainActivity extends AppCompatActivity {
 
     private static final int PORT = 18080;
+    private static final int REQ_CAMERA = 1001;
     private static final String BASE_URL = "http://127.0.0.1:" + PORT + "/";
     private static final String OTA_VERSION_URL = "https://github.com/laiqahmadkhawaja/Kiryana/releases/download/latest/version.json";
     private static final String OTA_ZIP_URL = "https://github.com/laiqahmadkhawaja/Kiryana/releases/download/latest/www-update.zip";
@@ -58,6 +64,7 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout loadingLayout;
     private TextView loadingText;
     private Process phpProcess;
+    private PermissionRequest pendingWebPermissionRequest;
     private final StringBuilder phpLog = new StringBuilder();
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -75,6 +82,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setAllowFileAccess(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setSupportMultipleWindows(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -90,7 +98,26 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    boolean needsCamera = false;
+                    for (String res : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                            needsCamera = true;
+                            break;
+                        }
+                    }
+                    if (needsCamera && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        pendingWebPermissionRequest = request;
+                        ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+                    } else {
+                        request.grant(request.getResources());
+                    }
+                });
+            }
+        });
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
@@ -117,7 +144,24 @@ public class MainActivity extends AppCompatActivity {
 
         setContentView(root);
 
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+        }
+
         new Thread(this::bootOfflineServer).start();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_CAMERA && pendingWebPermissionRequest != null) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                pendingWebPermissionRequest.grant(pendingWebPermissionRequest.getResources());
+            } else {
+                pendingWebPermissionRequest.deny();
+            }
+            pendingWebPermissionRequest = null;
+        }
     }
 
     private void setStatus(String text) {
