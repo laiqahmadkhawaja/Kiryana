@@ -2,18 +2,24 @@ package com.kiryana.pos;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
+import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
+import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -25,6 +31,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -117,6 +124,16 @@ public class MainActivity extends AppCompatActivity {
                     }
                 });
             }
+        });
+
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+            String filename = URLUtil.guessFileName(url, contentDisposition, mimetype);
+            if (!filename.endsWith(".db") && url.contains("backup.php")) {
+                filename = "kiryana_db_backup.db";
+            }
+            String finalName = filename;
+            String cookies = CookieManager.getInstance().getCookie(url);
+            new Thread(() -> saveFileToDownloads(url, cookies, finalName, mimetype)).start();
         });
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -284,6 +301,56 @@ public class MainActivity extends AppCompatActivity {
             appendLog("OTA updated to " + remoteCommit);
         } catch (Exception e) {
             appendLog("OTA skipped (offline or unavailable): " + e.getMessage());
+        }
+    }
+
+    private void saveFileToDownloads(String fileUrl, String cookies, String filename, String mimetype) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(fileUrl).openConnection();
+            if (cookies != null && !cookies.isEmpty()) {
+                conn.setRequestProperty("Cookie", cookies);
+            }
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(30000);
+            if (conn.getResponseCode() != 200) {
+                conn.disconnect();
+                runOnUiThread(() -> Toast.makeText(this, "Download failed (" + conn.getResponseCode() + ")", Toast.LENGTH_LONG).show());
+                return;
+            }
+
+            try (InputStream in = conn.getInputStream()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mimetype != null ? mimetype : "application/octet-stream");
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri != null) {
+                        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                            copyStream(in, out);
+                        }
+                    }
+                } else {
+                    File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    if (!dir.exists()) dir.mkdirs();
+                    File outFile = new File(dir, filename);
+                    try (OutputStream out = new FileOutputStream(outFile)) {
+                        copyStream(in, out);
+                    }
+                }
+            }
+            conn.disconnect();
+            runOnUiThread(() -> Toast.makeText(this, "بیک اپ محفوظ ہو گیا (Downloads): " + filename, Toast.LENGTH_LONG).show());
+        } catch (Exception e) {
+            runOnUiThread(() -> Toast.makeText(this, "Backup error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+        }
+    }
+
+    private void copyStream(InputStream in, OutputStream out) throws IOException {
+        byte[] buf = new byte[8192];
+        int len;
+        while ((len = in.read(buf)) > 0) {
+            out.write(buf, 0, len);
         }
     }
 
