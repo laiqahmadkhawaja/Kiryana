@@ -135,20 +135,33 @@ require_once __DIR__ . '/includes/sidebar.php';
                         ایک کلک سے پوری ڈیٹابیس کی مکمل <code>.sql</code> فائل اپنے کمپیوٹر میں ڈاؤن لوڈ کریں تاکہ سسٹم خراب ہونے کی صورت میں بھی ریکارڈ محفوظ رہے۔
                     <?php endif; ?>
                 </p>
-                <a href="backup.php?download=auto" onclick="return handleBackupDownload(event)" class="btn btn-success btn-lg fw-bold px-4 shadow-sm" download>
+                <button type="button" onclick="handleBackupDownload(event)" class="btn btn-success btn-lg fw-bold px-4 shadow-sm">
                     <i class="bi bi-cloud-download-fill me-1"></i>
                     <?php echo $is_sqlite ? 'بیک اپ (.db) ڈاؤن لوڈ کریں' : 'بیک اپ (.sql) ڈاؤن لوڈ کریں'; ?>
-                </a>
+                </button>
+                <div id="backupStatusBox" class="mt-3 d-none"></div>
                 <script>
+                window.onAndroidBackupResult = function(ok, msg) {
+                    const box = document.getElementById('backupStatusBox');
+                    if (!box) return;
+                    box.className = 'mt-3 alert py-2 small ' + (ok ? 'alert-success' : 'alert-danger');
+                    box.innerText = msg;
+                };
                 function handleBackupDownload(e) {
+                    e.preventDefault();
+                    const box = document.getElementById('backupStatusBox');
                     if (window.KiryanaAndroid && typeof window.KiryanaAndroid.exportSqliteBackup === 'function') {
-                        e.preventDefault();
+                        if (box) {
+                            box.className = 'mt-3 alert alert-info py-2 small';
+                            box.innerText = 'بیک اپ محفوظ ہو رہا ہے...';
+                        }
                         fetch('backup.php?prepare_sqlite=1')
                             .then(() => window.KiryanaAndroid.exportSqliteBackup())
                             .catch(() => window.KiryanaAndroid.exportSqliteBackup());
-                        return false;
+                    } else {
+                        window.location.href = 'backup.php?download=auto';
                     }
-                    return true;
+                    return false;
                 }
                 </script>
             </div>

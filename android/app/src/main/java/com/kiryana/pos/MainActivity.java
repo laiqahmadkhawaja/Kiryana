@@ -313,7 +313,7 @@ public class MainActivity extends AppCompatActivity {
             new Thread(() -> {
                 File dbFile = new File(getFilesDir(), "kiryana.db");
                 if (!dbFile.exists()) {
-                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "Database file not found!", Toast.LENGTH_LONG).show());
+                    notifyBackupResult(false, "Database file not found at " + dbFile.getAbsolutePath());
                     return;
                 }
                 String ts = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date());
@@ -325,10 +325,12 @@ public class MainActivity extends AppCompatActivity {
                         values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
                         values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                         Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                        if (uri != null) {
-                            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                                copyStream(in, out);
-                            }
+                        if (uri == null) {
+                            throw new IOException("MediaStore returned null URI");
+                        }
+                        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                            if (out == null) throw new IOException("Failed to open output stream");
+                            copyStream(in, out);
                         }
                     } else {
                         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
@@ -337,12 +339,23 @@ public class MainActivity extends AppCompatActivity {
                             copyStream(in, out);
                         }
                     }
-                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "بیک اپ محفوظ ہو گیا (Downloads): " + filename, Toast.LENGTH_LONG).show());
+                    notifyBackupResult(true, "بیک اپ محفوظ ہو گیا (Downloads/" + filename + ")");
                 } catch (Exception e) {
-                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "Backup error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    notifyBackupResult(false, "Backup error: " + e.getMessage());
                 }
             }).start();
         }
+    }
+
+    private void notifyBackupResult(boolean ok, String message) {
+        runOnUiThread(() -> {
+            Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+            if (webView != null) {
+                String js = "if(window.onAndroidBackupResult){window.onAndroidBackupResult("
+                        + (ok ? "true" : "false") + "," + JSONObject.quote(message) + ");}";
+                webView.evaluateJavascript(js, null);
+            }
+        });
     }
 
     private void saveFileToDownloads(String fileUrl, String cookies, String filename, String mimetype) {
