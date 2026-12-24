@@ -30,6 +30,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -74,7 +75,6 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
     private LinearLayout loadingLayout;
-    private TextView loadingText;
     private Process phpProcess;
     private PermissionRequest pendingWebPermissionRequest;
     private ValueCallback<Uri[]> fileUploadCallback;
@@ -210,21 +210,30 @@ public class MainActivity extends AppCompatActivity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Loading overlay
+        // Loading overlay: app logo centered with circular loading animation around it
         loadingLayout = new LinearLayout(this);
         loadingLayout.setOrientation(LinearLayout.VERTICAL);
         loadingLayout.setGravity(Gravity.CENTER);
         loadingLayout.setBackgroundColor(0xFFF8FAFC);
 
-        ProgressBar pb = new ProgressBar(this);
-        loadingLayout.addView(pb);
+        float density = getResources().getDisplayMetrics().density;
+        int ringSize = (int) (132 * density);
+        int logoSize = (int) (84 * density);
 
-        loadingText = new TextView(this);
-        loadingText.setText("Kiryana POS شروع ہو رہا ہے...\nStarting Offline Server...");
-        loadingText.setGravity(Gravity.CENTER);
-        loadingText.setPadding(32, 24, 32, 0);
-        loadingText.setTextSize(16f);
-        loadingLayout.addView(loadingText);
+        FrameLayout logoRing = new FrameLayout(this);
+        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleLarge);
+        pb.getIndeterminateDrawable().setColorFilter(0xFF166534, android.graphics.PorterDuff.Mode.SRC_IN);
+        FrameLayout.LayoutParams pbParams = new FrameLayout.LayoutParams(ringSize, ringSize);
+        pbParams.gravity = Gravity.CENTER;
+        logoRing.addView(pb, pbParams);
+
+        ImageView logoImg = new ImageView(this);
+        logoImg.setImageResource(R.mipmap.ic_launcher_round);
+        FrameLayout.LayoutParams imgParams = new FrameLayout.LayoutParams(logoSize, logoSize);
+        imgParams.gravity = Gravity.CENTER;
+        logoRing.addView(logoImg, imgParams);
+
+        loadingLayout.addView(logoRing, new LinearLayout.LayoutParams(ringSize, ringSize));
 
         root.addView(loadingLayout, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -253,9 +262,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setStatus(String text) {
-        runOnUiThread(() -> {
-            if (loadingText != null) loadingText.setText(text);
-        });
+        // Intentionally silent: logo + spinner only
     }
 
     private void appendLog(String line) {
