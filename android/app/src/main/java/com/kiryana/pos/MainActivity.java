@@ -99,12 +99,19 @@ public class MainActivity extends AppCompatActivity {
             File dbFile = new File(getFilesDir(), "kiryana.db");
 
             SharedPreferences prefs = getSharedPreferences("kiryana_prefs", MODE_PRIVATE);
-            int currentVersion = BuildConfig.VERSION_CODE;
-            int extractedVersion = prefs.getInt("extracted_version", -1);
+            long currentVersion = 1;
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    currentVersion = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+                } else {
+                    currentVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+                }
+            } catch (Exception ignored) {}
+            long extractedVersion = prefs.getLong("extracted_version", -1);
 
             if (!wwwDir.exists() || extractedVersion != currentVersion) {
                 copyAssetFolder(getAssets(), "www", wwwDir);
-                prefs.edit().putInt("extracted_version", currentVersion).apply();
+                prefs.edit().putLong("extracted_version", currentVersion).apply();
             }
 
             File phpBin = new File(getApplicationInfo().nativeLibraryDir, "libphp_cli.so");
