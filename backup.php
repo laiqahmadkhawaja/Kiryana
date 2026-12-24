@@ -146,28 +146,6 @@ if (isset($_GET['download'])) {
     }
 }
 
-// Table statistics (auto-detect SQLite vs MySQL)
-$stats = [];
-if ($is_sqlite) {
-    $tbls = db_fetch_all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC");
-    foreach ($tbls as $t) {
-        $tname = $t['name'];
-        $cnt = db_fetch_one("SELECT COUNT(*) AS cnt FROM \"$tname\"");
-        $stats[] = [
-            'Table' => $tname,
-            'Rows' => $cnt ? (int)$cnt['cnt'] : 0,
-            'Size_KB' => '-'
-        ];
-    }
-} else {
-    $stats = db_fetch_all("SELECT 
-        table_name AS `Table`, 
-        table_rows AS `Rows`, 
-        ROUND((data_length + index_length) / 1024, 2) AS `Size_KB` 
-        FROM information_schema.tables 
-        WHERE table_schema = 'kiryana_db'");
-}
-
 require_once __DIR__ . '/includes/header.php';
 require_once __DIR__ . '/includes/sidebar.php';
 ?>
@@ -263,37 +241,6 @@ require_once __DIR__ . '/includes/sidebar.php';
                     </button>
                 </form>
             </div>
-        </div>
-    </div>
-</div>
-
-<!-- Database Tables Status -->
-<div class="card border-0 shadow-sm rounded-3">
-    <div class="card-header bg-white py-3 border-bottom">
-        <h6 class="fw-bold mb-0 text-dark"><i class="bi bi-table me-2"></i> ڈیٹابیس ٹیبلز کا حجم و ریکارڈز کی تفصیل</h6>
-    </div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light small">
-                    <tr>
-                        <th>ٹیبل نام (Table Name)</th>
-                        <th class="text-center">ریکارڈز کی تعداد (Rows)</th>
-                        <th class="text-end">سائز (Size KB)</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($stats as $st): ?>
-                        <tr>
-                            <td><code><?php echo htmlspecialchars($st['Table']); ?></code></td>
-                            <td class="text-center fw-semibold"><?php echo number_format($st['Rows']); ?></td>
-                            <td class="text-end text-muted small">
-                                <?php echo $st['Size_KB'] === '-' ? 'SQLite' : ($st['Size_KB'] . ' KB'); ?>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
         </div>
     </div>
 </div>
