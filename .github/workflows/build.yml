@@ -22,30 +22,92 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Accept Android SDK Licenses & Ensure SDK 34
+      - name: Accept Android SDK Licenses & Ensure SDK + NDK
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.5'
 
-      - name: Download Static PHP CLI (ARM64) for Android
+      - name: Cache NDK-compiled PHP CLI (ARM64 Bionic)
+        id: cache-php
+        uses: actions/cache@v4
+        with:
+          path: android/app/src/main/jniLibs/arm64-v8a/libphp_cli.so
+          key: php-ndk-8.3.14-arm64-v1
+
+      - name: Cross-Compile PHP 8.3 + SQLite3 for Android ARM64 (Bionic)
+        if: steps.cache-php.outputs.cache-hit != 'true'
         run: |
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          PHP_FILE=$(curl -fsSL https://dl.static-php.dev/static-php-cli/common/ | grep -oE 'php-8\.3\.[0-9]+-cli-linux-aarch64\.tar\.gz' | sort -V | tail -n 1)
-          if [ -z "$PHP_FILE" ]; then
-            PHP_FILE="php-8.3.14-cli-linux-aarch64.tar.gz"
-          fi
-          echo "Downloading $PHP_FILE ..."
-          curl -fsSL "https://dl.static-php.dev/static-php-cli/common/${PHP_FILE}" -o /tmp/php.tar.gz
-          tar -xzf /tmp/php.tar.gz -C /tmp
-          cp /tmp/php android/app/src/main/jniLibs/arm64-v8a/libphp_cli.so
-          chmod +x android/app/src/main/jniLibs/arm64-v8a/libphp_cli.so
-          ls -lh android/app/src/main/jniLibs/arm64-v8a/libphp_cli.so
+          set -e
+          sudo apt-get update && sudo apt-get install -y autoconf bison re2c pkg-config make
+
+          NDK_DIR="$ANDROID_HOME/ndk/26.3.11579264"
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64"
+          export AR="$TOOLCHAIN/bin/llvm-ar"
+          export CC="$TOOLCHAIN/bin/aarch64-linux-android24-clang"
+          export CXX="$TOOLCHAIN/bin/aarch64-linux-android24-clang++"
+          export LD="$TOOLCHAIN/bin/ld"
+          export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+          export STRIP="$TOOLCHAIN/bin/llvm-strip"
+
+          PREFIX="/tmp/android-arm64-deps"
+          mkdir -p "$PREFIX" /tmp/src
+          cd /tmp/src
+
+          # 1. Build static SQLite3 for Android ARM64
+          curl -fsSL https://www.sqlite.org/2024/sqlite-autoconf-3460100.tar.gz -o sqlite.tar.gz
+          tar -xzf sqlite.tar.gz
+          cd sqlite-autoconf-3460100
+          CFLAGS="-O2 -fPIC" ./configure \
+            --host=aarch64-linux-android \
+            --prefix="$PREFIX" \
+            --enable-static \
+            --disable-shared
+          make -j$(nproc)
+          make install
+
+          # 2. Build PHP 8.3 CLI (with built-in server, session, PDO SQLite, mbstring)
+          cd /tmp/src
+          curl -fsSL https://www.php.net/distributions/php-8.3.14.tar.gz -o php.tar.gz
+          tar -xzf php.tar.gz
+          cd php-8.3.14
+
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+          export SQLITE_CFLAGS="-I$PREFIX/include"
+          export SQLITE_LIBS="-L$PREFIX/lib -lsqlite3"
+          export ac_cv_func_getaddrinfo=yes
+          export ac_cv_c_bigendian_php=no
+
+          CFLAGS="-O2 -fPIE" LDFLAGS="-pie" ./configure \
+            --host=aarch64-linux-android \
+            --target=aarch64-linux-android \
+            --prefix=/system \
+            --disable-all \
+            --enable-cli \
+            --enable-session \
+            --enable-ctype \
+            --enable-filter \
+            --enable-mbstring \
+            --disable-mbregex \
+            --enable-pdo \
+            --with-pdo-sqlite="$PREFIX" \
+            --with-sqlite3="$PREFIX" \
+            --disable-cgi \
+            --disable-phpdbg \
+            --without-pear
+
+          make -j$(nproc)
+          $STRIP sapi/cli/php
+
+          mkdir -p "${GITHUB_WORKSPACE}/android/app/src/main/jniLibs/arm64-v8a"
+          cp sapi/cli/php "${GITHUB_WORKSPACE}/android/app/src/main/jniLibs/arm64-v8a/libphp_cli.so"
+          chmod +x "${GITHUB_WORKSPACE}/android/app/src/main/jniLibs/arm64-v8a/libphp_cli.so"
+          ls -lh "${GITHUB_WORKSPACE}/android/app/src/main/jniLibs/arm64-v8a/libphp_cli.so"
 
       - name: Package Kiryana PHP & Offline Assets into Android assets/www
         run: |
