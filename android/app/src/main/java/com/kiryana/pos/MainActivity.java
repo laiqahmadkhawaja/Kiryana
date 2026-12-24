@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
@@ -21,6 +22,7 @@ import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -34,6 +36,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
@@ -73,12 +77,25 @@ public class MainActivity extends AppCompatActivity {
     private TextView loadingText;
     private Process phpProcess;
     private PermissionRequest pendingWebPermissionRequest;
+    private ValueCallback<Uri[]> fileUploadCallback;
+    private ActivityResultLauncher<Intent> fileChooserLauncher;
     private final StringBuilder phpLog = new StringBuilder();
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        fileChooserLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (fileUploadCallback != null) {
+                        Uri[] results = WebChromeClient.FileChooserParams.parseResult(result.getResultCode(), result.getData());
+                        fileUploadCallback.onReceiveValue(results);
+                        fileUploadCallback = null;
+                    }
+                }
+        );
 
         FrameLayout root = new FrameLayout(this);
 
@@ -124,6 +141,19 @@ public class MainActivity extends AppCompatActivity {
                         request.grant(request.getResources());
                     }
                 });
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                if (fileUploadCallback != null) {
+                    fileUploadCallback.onReceiveValue(null);
+                }
+                fileUploadCallback = filePathCallback;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                fileChooserLauncher.launch(Intent.createChooser(intent, "بیک اپ فائل منتخب کریں"));
+                return true;
             }
         });
 
@@ -457,6 +487,8 @@ public class MainActivity extends AppCompatActivity {
                     phpBin.getAbsolutePath(),
                     "-d", "session.save_path=" + tmpDir.getAbsolutePath(),
                     "-d", "sys_temp_dir=" + tmpDir.getAbsolutePath(),
+                    "-d", "upload_max_filesize=64M",
+                    "-d", "post_max_size=64M",
                     "-d", "display_errors=1",
                     "-S", "127.0.0.1:" + PORT,
                     "-t", wwwDir.getAbsolutePath()

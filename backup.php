@@ -6,6 +6,8 @@ require_login();
 require_role(['admin']);
 
 $is_sqlite = ($conn instanceof SqliteMysqliConn);
+$msg = '';
+$err = '';
 
 // Flush SQLite WAL before native Android backup
 if ($is_sqlite && isset($_GET['prepare_sqlite'])) {
@@ -13,6 +15,67 @@ if ($is_sqlite && isset($_GET['prepare_sqlite'])) {
     header('Content-Type: application/json');
     echo json_encode(['success' => true]);
     exit;
+}
+
+// Handle Backup Restore (Auto-detect .db on SQLite vs .sql on MySQL)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'restore_backup') {
+    verify_csrf();
+
+    if (empty($_FILES['backup_file']['tmp_name']) || $_FILES['backup_file']['error'] !== UPLOAD_ERR_OK) {
+        $err = "برائے مہربانی درست بیک اپ فائل منتخب کریں۔ (Upload error: " . ($_FILES['backup_file']['error'] ?? 'none') . ")";
+    } else {
+        $tmp_path = $_FILES['backup_file']['tmp_name'];
+        $orig_name = strtolower($_FILES['backup_file']['name'] ?? '');
+
+        if ($is_sqlite) {
+            $header = file_get_contents($tmp_path, false, null, 0, 16);
+            if ($header !== "SQLite format 3\0") {
+                $err = "غلط فائل! Android آف لائن موڈ میں صرف درست .db بیک اپ فائل بحال کی جا سکتی ہے۔";
+            } else {
+                $db_file = getenv('KIRYANA_SQLITE_PATH') ?: (__DIR__ . '/database/kiryana.db');
+                $conn->close();
+                @unlink($db_file . '-wal');
+                @unlink($db_file . '-shm');
+                if (file_exists($db_file)) {
+                    @copy($db_file, $db_file . '.pre_restore.bak');
+                }
+                if (copy($tmp_path, $db_file)) {
+                    $msg = "بیک اپ (.db) کامیابی سے بحال ہو گیا ہے! صفحہ دوبارہ لوڈ ہو رہا ہے۔";
+                    // Reconnect for rendering rest of page
+                    $conn = new SqliteMysqliConn($db_file);
+                } else {
+                    $err = "بیک اپ فائل محفوظ کرنے میں مسئلہ پیش آیا۔";
+                    $conn = new SqliteMysqliConn($db_file);
+                }
+            }
+        } else {
+            if (substr($orig_name, -4) !== '.sql') {
+                $err = "غلط فائل! Desktop MySQL موڈ میں صرف .sql بیک اپ فائل بحال کی جا سکتی ہے۔";
+            } else {
+                $sql_content = file_get_contents($tmp_path);
+                if (!$sql_content) {
+                    $err = "منتخب کردہ .sql فائل خالی ہے۔";
+                } else {
+                    $conn->query("SET FOREIGN_KEY_CHECKS=0");
+                    if ($conn->multi_query($sql_content)) {
+                        do {
+                            if ($res = $conn->store_result()) {
+                                $res->free();
+                            }
+                        } while ($conn->more_results() && $conn->next_result());
+                        if ($conn->errno) {
+                            $err = "SQL بحالی میں خرابی: " . $conn->error;
+                        } else {
+                            $msg = "بیک اپ (.sql) کامیابی سے بحال ہو گیا ہے!";
+                        }
+                    } else {
+                        $err = "SQL بحالی میں خرابی: " . $conn->error;
+                    }
+                    $conn->query("SET FOREIGN_KEY_CHECKS=1");
+                }
+            }
+        }
+    }
 }
 
 // Handle Backup Download (Auto-detect .db on Android/SQLite vs .sql on Desktop/MySQL)
@@ -111,14 +174,17 @@ require_once __DIR__ . '/includes/sidebar.php';
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
-        <h4 class="fw-bold mb-1 text-dark"><i class="bi bi-cloud-arrow-down text-success me-2"></i> ڈیٹا بیک اپ (Database Backup)</h4>
-        <div class="text-muted small">اپنے کریانہ اسٹور کا مکمل ڈیٹا محفوظ کریں تاکہ کسی بھی وقت بحال کیا جا سکے</div>
+        <h4 class="fw-bold mb-1 text-dark"><i class="bi bi-cloud-arrow-down text-success me-2"></i> ڈیٹا بیک اپ و بحالی (Database Backup & Restore)</h4>
+        <div class="text-muted small">اپنے کریانہ اسٹور کا مکمل ڈیٹا محفوظ کریں اور بوقتِ ضرورت دوبارہ بحال کریں</div>
     </div>
 </div>
 
+<?php if ($msg): ?><div class="alert alert-success py-2 alert-dismissible fade show"><?php echo $msg; ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div><?php endif; ?>
+<?php if ($err): ?><div class="alert alert-danger py-2 alert-dismissible fade show"><?php echo $err; ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div><?php endif; ?>
+
 <div class="row g-4 mb-4">
-    <div class="col-12 col-lg-8 mx-auto">
-        <div class="card border-0 shadow-sm rounded-3">
+    <div class="col-12 col-lg-6">
+        <div class="card border-0 shadow-sm rounded-3 h-100">
             <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
                 <h6 class="fw-bold mb-0 text-success"><i class="bi bi-download me-2"></i> مکمل ڈیٹا بیس ڈاؤن لوڈ کریں</h6>
                 <span class="badge <?php echo $is_sqlite ? 'bg-info text-dark' : 'bg-primary'; ?>">
@@ -164,6 +230,38 @@ require_once __DIR__ . '/includes/sidebar.php';
                     return false;
                 }
                 </script>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="card border-0 shadow-sm rounded-3 h-100">
+            <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                <h6 class="fw-bold mb-0 text-warning-emphasis"><i class="bi bi-upload me-2"></i> بیک اپ بحال کریں (Restore Backup)</h6>
+                <span class="badge bg-warning text-dark">
+                    <?php echo $is_sqlite ? '.db فائل' : '.sql فائل'; ?>
+                </span>
+            </div>
+            <div class="card-body p-4 text-center">
+                <i class="bi bi-database-up fs-1 text-warning d-block mb-3"></i>
+                <h5 class="fw-bold">محفوظ شدہ بیک اپ سے ڈیٹا بحال کریں</h5>
+                <p class="text-muted small">
+                    <?php if ($is_sqlite): ?>
+                        پہلے سے ڈاؤن لوڈ کی گئی <code>.db</code> بیک اپ فائل منتخب کر کے تمام سیلز، کھاتہ اور اسٹاک بحال کریں۔
+                    <?php else: ?>
+                        پہلے سے ڈاؤن لوڈ کی گئی <code>.sql</code> بیک اپ فائل منتخب کر کے ڈیٹا بحال کریں۔
+                    <?php endif; ?>
+                </p>
+                <form method="POST" action="backup.php" enctype="multipart/form-data" onsubmit="return confirm('خبردار! بیک اپ بحال کرنے سے موجودہ ڈیٹا تبدیل ہو جائے گا۔ کیا آپ واقعی جاری رکھنا چاہتے ہیں؟');">
+                    <?php echo csrf_field(); ?>
+                    <input type="hidden" name="action" value="restore_backup">
+                    <div class="mb-3 text-start">
+                        <input type="file" name="backup_file" class="form-control" accept="<?php echo $is_sqlite ? '.db,application/octet-stream' : '.sql'; ?>" required>
+                    </div>
+                    <button type="submit" class="btn btn-warning fw-bold px-4 shadow-sm text-dark">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i> بیک اپ بحال کریں (Restore)
+                    </button>
+                </form>
             </div>
         </div>
     </div>
