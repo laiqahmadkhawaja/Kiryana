@@ -96,7 +96,16 @@ jobs:
           export ac_cv_have_decl_isnan=yes
           export ac_cv_have_decl_isinf=yes
 
-          CFLAGS="-O2 -fPIE -Wno-implicit-function-declaration" LDFLAGS="-pie" ./configure \
+          # Provide Android Bionic API 24 shims for getdtablesize & mblen
+          cat << 'EOF' > /tmp/android_compat.c
+          #include <unistd.h>
+          #include <wchar.h>
+          int getdtablesize(void) { return (int)sysconf(_SC_OPEN_MAX); }
+          int mblen(const char *s, size_t n) { return s ? (int)mbrlen(s, n, NULL) : 0; }
+          EOF
+          $CC -O2 -fPIE -c /tmp/android_compat.c -o /tmp/android_compat.o
+
+          CFLAGS="-O2 -fPIE -Wno-implicit-function-declaration" LDFLAGS="-pie /tmp/android_compat.o" ./configure \
             --host=aarch64-linux-android \
             --target=aarch64-linux-android \
             --prefix=/system \
