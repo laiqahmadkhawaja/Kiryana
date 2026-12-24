@@ -34,6 +34,15 @@ $currency = get_setting('currency_symbol', 'Rs.');
 </head>
 <body dir="<?php echo $is_rtl ? 'rtl' : 'ltr'; ?>">
 
+<!-- Smooth Page Switching Loader -->
+<div id="pageLoaderOverlay" class="page-loader-overlay" aria-hidden="true">
+    <div class="page-loader-bar"></div>
+    <div class="page-loader-pill shadow-sm">
+        <div class="spinner-border spinner-border-sm text-success" role="status"></div>
+        <span>لوڈ ہو رہا ہے...</span>
+    </div>
+</div>
+
 <!-- Top Navigation Bar -->
 <header class="top-navbar px-2 px-md-3 d-flex align-items-center justify-content-between gap-2">
     <div class="d-flex align-items-center gap-2 gap-md-3" style="min-width: 0;">

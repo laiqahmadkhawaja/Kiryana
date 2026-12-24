@@ -76,6 +76,45 @@ function updateClock() {
     }
 }
 setInterval(updateClock, 1000);
+
+// Smooth Page Switching Loading Animation
+(function() {
+    const loader = document.getElementById('pageLoaderOverlay');
+    if (!loader) return;
+
+    const showLoader = () => loader.classList.add('active');
+    const hideLoader = () => loader.classList.remove('active');
+
+    window.addEventListener('pageshow', hideLoader);
+    document.addEventListener('DOMContentLoaded', hideLoader);
+
+    document.addEventListener('click', function(e) {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        const link = e.target.closest('a[href]');
+        if (!link) return;
+
+        const href = link.getAttribute('href') || '';
+        if (
+            href === '' ||
+            href.startsWith('#') ||
+            href.startsWith('javascript:') ||
+            link.hasAttribute('download') ||
+            link.hasAttribute('data-bs-toggle') ||
+            link.getAttribute('target') === '_blank'
+        ) {
+            return;
+        }
+        showLoader();
+    });
+
+    document.addEventListener('submit', function(e) {
+        if (e.defaultPrevented) return;
+        const form = e.target;
+        if (form && form.tagName === 'FORM' && !form.hasAttribute('data-no-loader') && form.getAttribute('target') !== '_blank') {
+            showLoader();
+        }
+    });
+})();
 </script>
 </body>
 </html>
