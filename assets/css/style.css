@@ -440,25 +440,28 @@ body {
 
 /* Searchable Select (Tom Select) */
 .ts-wrapper.form-select {
-    padding: 0;
-    border: 0;
-    background: transparent;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    background-image: none !important;
 }
 
 .ts-wrapper.form-select .ts-control,
-.ts-wrapper.form-select.single .ts-control {
-    border: 1px solid #cbd5e1;
+.ts-wrapper.form-select.single .ts-control,
+.ts-wrapper.form-select.single.input-active .ts-control {
+    border: 1px solid #cbd5e1 !important;
     border-radius: 0.375rem;
     min-height: 38px;
     padding: 0.375rem 2.25rem 0.375rem 0.75rem;
-    background-color: #ffffff;
+    background-color: #ffffff !important;
     box-shadow: none;
 }
 
 .ts-wrapper.form-select.focus .ts-control,
-.ts-wrapper.form-select.single.focus .ts-control {
-    border-color: var(--primary-color);
-    box-shadow: 0 0 0 0.2rem rgba(21, 128, 61, 0.15);
+.ts-wrapper.form-select.single.focus .ts-control,
+.ts-wrapper.form-select.single.focus.input-active .ts-control {
+    border-color: var(--primary-color) !important;
+    box-shadow: 0 0 0 0.2rem rgba(21, 128, 61, 0.15) !important;
 }
 
 .ts-wrapper.form-select.ts-sm .ts-control {

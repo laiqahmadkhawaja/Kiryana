@@ -20,9 +20,11 @@ if ($action === 'search_products') {
     $price_tier = $_GET['price_tier'] ?? 'retail'; // retail or wholesale
 
     $where = "WHERE p.status = 'active'";
+    $order_by = "p.name_en ASC";
     if (!empty($q)) {
         $q_esc = db_escape($q);
-        $where .= " AND (p.barcode = '$q_esc' OR p.code LIKE '%$q_esc%' OR p.name_en LIKE '%$q_esc%' OR p.name_ur LIKE '%$q_esc%')";
+        $where .= " AND (p.barcode LIKE '%$q_esc%' OR p.code LIKE '%$q_esc%' OR p.name_en LIKE '%$q_esc%' OR p.name_ur LIKE '%$q_esc%')";
+        $order_by = "(p.barcode = '$q_esc') DESC, (p.barcode LIKE '%$q_esc') DESC, (p.code LIKE '%$q_esc') DESC, p.name_en ASC";
     }
     if ($cat_id > 0) {
         $where .= " AND p.category_id = $cat_id";
@@ -35,7 +37,7 @@ if ($action === 'search_products') {
             LEFT JOIN units u ON p.unit_id = u.id
             LEFT JOIN categories c ON p.category_id = c.id
             $where
-            ORDER BY p.name_en ASC LIMIT 40";
+            ORDER BY $order_by LIMIT 40";
 
     $products = db_fetch_all($sql);
     $formatted = [];

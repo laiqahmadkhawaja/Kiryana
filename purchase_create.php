@@ -5,10 +5,22 @@ require_once __DIR__ . '/config/app.php';
 require_login();
 
 $msg_error = '';
+$edit_id = (int)($_GET['edit_id'] ?? $_POST['edit_id'] ?? 0);
+$edit_purchase = null;
+$edit_items = [];
+
+if ($edit_id > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $edit_purchase = db_fetch_one("SELECT * FROM purchases WHERE id = $edit_id");
+    if (!$edit_purchase) {
+        die("Purchase invoice not found! خریداری بل نہیں ملا۔");
+    }
+    $edit_items = db_fetch_all("SELECT * FROM purchase_items WHERE purchase_id = $edit_id ORDER BY id ASC");
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
 
+    $edit_id = (int)($_POST['edit_id'] ?? 0);
     $supplier_id = (int)($_POST['supplier_id'] ?? 0);
     $supplier_inv_no = trim($_POST['supplier_inv_no'] ?? '');
     $purchase_date = $_POST['purchase_date'] ?? date('Y-m-d');
@@ -27,23 +39,91 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $balance_amount = max(0, $grand_total - $paid_amount);
         $payment_type = $paid_amount >= $grand_total ? 'cash' : ($paid_amount > 0 ? 'partial' : 'credit');
-        $invoice_no = generate_purchase_no();
         $user_id = (int)$_SESSION['user_id'];
 
         $conn->begin_transaction();
         try {
             $s_inv_esc = db_escape($supplier_inv_no);
             $notes_esc = db_escape($notes);
+            $date_esc = db_escape($purchase_date);
 
-            // 1. Insert Purchase Record
-            $sql_p = "INSERT INTO purchases (invoice_no, supplier_id, supplier_invoice_no, purchase_date, 
-                      subtotal, discount, grand_total, paid_amount, balance_amount, payment_account_id, payment_type, notes, created_by) 
-                      VALUES ('$invoice_no', $supplier_id, '$s_inv_esc', '$purchase_date', 
-                      $subtotal, $discount, $grand_total, $paid_amount, $balance_amount, $payment_account_id, '$payment_type', '$notes_esc', $user_id)";
-            if (!$conn->query($sql_p)) {
-                throw new Exception("Error creating purchase invoice: " . $conn->error);
+            if ($edit_id > 0) {
+                $old_p = db_fetch_one("SELECT * FROM purchases WHERE id = $edit_id FOR UPDATE");
+                if (!$old_p) {
+                    throw new Exception("Purchase invoice not found! خریداری بل نہیں ملا۔");
+                }
+                $invoice_no = $old_p['invoice_no'];
+                $inv_esc = db_escape($invoice_no);
+                $old_supp_id = (int)$old_p['supplier_id'];
+                $old_paid = (float)$old_p['paid_amount'];
+                $old_acc_id = (int)$old_p['payment_account_id'];
+                $old_items = db_fetch_all("SELECT * FROM purchase_items WHERE purchase_id = $edit_id");
+
+                // Compute net stock delta per product so we prevent negative stock
+                $stock_delta = [];
+                foreach ($old_items as $oi) {
+                    $pid = (int)$oi['product_id'];
+                    $stock_delta[$pid] = ($stock_delta[$pid] ?? 0) - (float)$oi['quantity'];
+                }
+                foreach ($items as $ni) {
+                    $pid = (int)$ni['product_id'];
+                    $qty = (float)$ni['qty'];
+                    if ($pid > 0 && $qty > 0) {
+                        $stock_delta[$pid] = ($stock_delta[$pid] ?? 0) + $qty;
+                    }
+                }
+                foreach ($stock_delta as $pid => $delta) {
+                    if ($delta < 0) {
+                        $p_chk = db_fetch_one("SELECT name_ur, name_en, current_stock FROM products WHERE id = $pid FOR UPDATE");
+                        if ($p_chk && ((float)$p_chk['current_stock'] + $delta) < -0.0001) {
+                            $pname = $p_chk['name_ur'] ?: $p_chk['name_en'];
+                            throw new Exception("ترمیم ممکن نہیں: '$pname' کا اسٹاک منفی ہو جائے گا (کچھ مال فروخت ہو چکا ہے)۔");
+                        }
+                    }
+                }
+
+                // Reverse old stock
+                foreach ($old_items as $oi) {
+                    $pid = (int)$oi['product_id'];
+                    $qty = (float)$oi['quantity'];
+                    $conn->query("UPDATE products SET current_stock = current_stock - $qty WHERE id = $pid");
+                }
+
+                // Reverse old account & open shift
+                if ($old_paid > 0 && $old_acc_id > 0) {
+                    $conn->query("UPDATE accounts SET current_balance = current_balance + $old_paid WHERE id = $old_acc_id");
+                    if ($old_acc_id === 1) {
+                        $conn->query("UPDATE shifts SET cash_supplier_payments = GREATEST(0, cash_supplier_payments - $old_paid) WHERE status = 'open' AND DATE(start_time) = DATE('" . db_escape($old_p['created_at']) . "')");
+                    }
+                }
+
+                // Remove old supplier ledger entries for this purchase
+                $conn->query("DELETE FROM supplier_ledger WHERE supplier_id = $old_supp_id AND reference_id = $edit_id AND transaction_type IN ('purchase', 'payment')");
+                if ($old_supp_id !== $supplier_id) {
+                    recalculate_supplier_ledger($old_supp_id);
+                }
+
+                // Update purchase header & replace items
+                $conn->query("UPDATE purchases SET supplier_id = $supplier_id, supplier_invoice_no = '$s_inv_esc', purchase_date = '$date_esc',
+                              subtotal = $subtotal, discount = $discount, grand_total = $grand_total, paid_amount = $paid_amount,
+                              balance_amount = $balance_amount, payment_account_id = $payment_account_id, payment_type = '$payment_type', notes = '$notes_esc'
+                              WHERE id = $edit_id");
+                $conn->query("DELETE FROM purchase_items WHERE purchase_id = $edit_id");
+                $purchase_id = $edit_id;
+            } else {
+                $invoice_no = generate_purchase_no();
+                $inv_esc = db_escape($invoice_no);
+
+                // 1. Insert Purchase Record
+                $sql_p = "INSERT INTO purchases (invoice_no, supplier_id, supplier_invoice_no, purchase_date, 
+                          subtotal, discount, grand_total, paid_amount, balance_amount, payment_account_id, payment_type, notes, created_by) 
+                          VALUES ('$inv_esc', $supplier_id, '$s_inv_esc', '$date_esc', 
+                          $subtotal, $discount, $grand_total, $paid_amount, $balance_amount, $payment_account_id, '$payment_type', '$notes_esc', $user_id)";
+                if (!$conn->query($sql_p)) {
+                    throw new Exception("Error creating purchase invoice: " . $conn->error);
+                }
+                $purchase_id = $conn->insert_id;
             }
-            $purchase_id = $conn->insert_id;
 
             // 2. Process Items & Update Stock
             foreach ($items as $item) {
@@ -64,8 +144,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $new_stock = $p_row ? (float)$p_row['current_stock'] : $qty;
 
                     // Write to Stock Ledger
+                    $stk_note = $edit_id > 0 ? "Purchase Edited #$inv_esc" : "Purchase Invoice #$inv_esc";
                     $conn->query("INSERT INTO stock_ledger (product_id, transaction_type, reference_id, reference_no, qty_in, balance_after, cost_price, notes, created_by) 
-                                  VALUES ($product_id, 'purchase', $purchase_id, '$invoice_no', $qty, $new_stock, $unit_price, 'Purchase Invoice #$invoice_no', $user_id)");
+                                  VALUES ($product_id, 'purchase', $purchase_id, '$inv_esc', $qty, $new_stock, $unit_price, '$stk_note', $user_id)");
                 }
             }
 
@@ -87,27 +168,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Purchase bill adds to payable (Credit)
             $new_supp_balance = $prev_supp_balance + $grand_total;
             $conn->query("INSERT INTO supplier_ledger (supplier_id, transaction_type, reference_id, reference_no, debit, credit, balance_after, notes, created_by) 
-                          VALUES ($supplier_id, 'purchase', $purchase_id, '$invoice_no', 0.00, $grand_total, $new_supp_balance, 'Purchase Bill #$invoice_no', $user_id)");
+                          VALUES ($supplier_id, 'purchase', $purchase_id, '$inv_esc', 0.00, $grand_total, $new_supp_balance, 'Purchase Bill #$inv_esc', $user_id)");
 
             // If paid anything now, record payment (Debit)
             if ($paid_amount > 0) {
                 $new_supp_balance -= $paid_amount;
                 $conn->query("INSERT INTO supplier_ledger (supplier_id, transaction_type, reference_id, reference_no, debit, credit, balance_after, account_id, notes, created_by) 
-                              VALUES ($supplier_id, 'payment', $purchase_id, 'PAY-$invoice_no', $paid_amount, 0.00, $new_supp_balance, $payment_account_id, 'Payment for Purchase #$invoice_no', $user_id)");
+                              VALUES ($supplier_id, 'payment', $purchase_id, 'PAY-$inv_esc', $paid_amount, 0.00, $new_supp_balance, $payment_account_id, 'Payment for Purchase #$inv_esc', $user_id)");
             }
 
-            // Update supplier final balance
-            $conn->query("UPDATE suppliers SET current_balance = $new_supp_balance WHERE id = $supplier_id");
+            // Recalculate running balances & sync supplier current_balance
+            recalculate_supplier_ledger($supplier_id);
 
-            log_audit("Create Purchase", "purchases", $purchase_id, "Invoice: $invoice_no, Total: $grand_total, Supplier: $supplier_id");
+            log_audit($edit_id > 0 ? "Edit Purchase" : "Create Purchase", "purchases", $purchase_id, "Invoice: $invoice_no, Total: $grand_total, Supplier: $supplier_id");
 
             $conn->commit();
-            header("Location: purchases.php?msg=created");
+            header("Location: purchases.php?msg=" . ($edit_id > 0 ? 'updated' : 'created'));
             exit;
 
         } catch (Exception $e) {
             $conn->rollback();
             $msg_error = $e->getMessage();
+            if ($edit_id > 0) {
+                $edit_purchase = db_fetch_one("SELECT * FROM purchases WHERE id = $edit_id");
+                $edit_items = db_fetch_all("SELECT * FROM purchase_items WHERE purchase_id = $edit_id ORDER BY id ASC");
+            }
         }
     }
 }
@@ -122,7 +207,10 @@ require_once __DIR__ . '/includes/sidebar.php';
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
-        <h4 class="fw-bold mb-1 text-dark"><i class="bi bi-bag-plus text-primary me-2"></i> نئی خریداری درج کریں (New Purchase Entry)</h4>
+        <h4 class="fw-bold mb-1 text-dark">
+            <i class="bi bi-bag-plus text-primary me-2"></i>
+            <?php echo $edit_purchase ? 'خریداری بل میں ترمیم کریں (Edit Purchase #' . htmlspecialchars($edit_purchase['invoice_no']) . ')' : 'نئی خریداری درج کریں (New Purchase Entry)'; ?>
+        </h4>
         <div class="text-muted small">ہول سیلر سے خریدا گیا مال اسٹاک میں شامل کریں اور کھاتہ اپ ڈیٹ کریں</div>
     </div>
     <a href="purchases.php" class="btn btn-outline-secondary">
@@ -134,8 +222,9 @@ require_once __DIR__ . '/includes/sidebar.php';
     <div class="alert alert-danger py-2 alert-dismissible fade show"><?php echo $msg_error; ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
 <?php endif; ?>
 
-<form method="POST" action="purchase_create.php" id="purchaseForm">
+<form method="POST" action="purchase_create.php<?php echo $edit_purchase ? '?edit_id=' . $edit_purchase['id'] : ''; ?>" id="purchaseForm">
     <?php echo csrf_field(); ?>
+    <input type="hidden" name="edit_id" value="<?php echo $edit_purchase ? (int)$edit_purchase['id'] : 0; ?>">
 
     <!-- Header Details -->
     <div class="card border-0 shadow-sm rounded-3 mb-3">
@@ -146,7 +235,7 @@ require_once __DIR__ . '/includes/sidebar.php';
                     <select name="supplier_id" id="suppSelect" class="form-select form-select-lg" data-searchable="true" required onchange="showSupplierBalance()">
                         <option value="">منتخب کریں...</option>
                         <?php foreach ($suppliers as $s): ?>
-                            <option value="<?php echo $s['id']; ?>" data-balance="<?php echo $s['current_balance']; ?>">
+                            <option value="<?php echo $s['id']; ?>" data-balance="<?php echo $s['current_balance']; ?>" <?php echo ($edit_purchase && $edit_purchase['supplier_id'] == $s['id']) ? 'selected' : ''; ?>>
                                 <?php echo htmlspecialchars($s['name']); ?> (<?php echo htmlspecialchars($s['company_name'] ?: 'عام'); ?>)
                             </option>
                         <?php endforeach; ?>
@@ -156,19 +245,20 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                 <div class="col-6 col-md-3">
                     <label class="form-label fw-bold small">سپلائر کا انوائس / بل نمبر</label>
-                    <input type="text" name="supplier_inv_no" class="form-control" placeholder="Supplier Bill #">
+                    <input type="text" name="supplier_inv_no" class="form-control" placeholder="Supplier Bill #" value="<?php echo htmlspecialchars($edit_purchase['supplier_invoice_no'] ?? ''); ?>">
                 </div>
 
                 <div class="col-6 col-md-2">
                     <label class="form-label fw-bold small">تاریخ خریداری</label>
-                    <input type="date" name="purchase_date" class="form-control" value="<?php echo date('Y-m-d'); ?>" required>
+                    <input type="date" name="purchase_date" class="form-control" value="<?php echo htmlspecialchars($edit_purchase['purchase_date'] ?? date('Y-m-d')); ?>" required>
                 </div>
 
                 <div class="col-12 col-md-3">
                     <label class="form-label fw-bold small">ادائیگی کا اکاؤنٹ (Account)</label>
                     <select name="payment_account_id" class="form-select">
                         <?php foreach ($accounts as $acc): ?>
-                            <option value="<?php echo $acc['id']; ?>" <?php echo $acc['account_type'] == 'cash' ? 'selected' : ''; ?>>
+                            <?php $acc_sel = $edit_purchase ? ($edit_purchase['payment_account_id'] == $acc['id']) : ($acc['account_type'] == 'cash'); ?>
+                            <option value="<?php echo $acc['id']; ?>" <?php echo $acc_sel ? 'selected' : ''; ?>>
                                 <?php echo htmlspecialchars($acc['account_name']); ?>
                             </option>
                         <?php endforeach; ?>
@@ -213,7 +303,7 @@ require_once __DIR__ . '/includes/sidebar.php';
             <div class="row g-4 align-items-center">
                 <div class="col-12 col-md-6">
                     <label class="form-label fw-bold small">ریمارکس / رسیپٹ نوٹ</label>
-                    <textarea name="notes" class="form-control" rows="3" placeholder="بل کے بارے میں کوئی ضروری نوٹ..."></textarea>
+                    <textarea name="notes" class="form-control" rows="3" placeholder="بل کے بارے میں کوئی ضروری نوٹ..."><?php echo htmlspecialchars($edit_purchase['notes'] ?? ''); ?></textarea>
                 </div>
 
                 <div class="col-12 col-md-6">
@@ -226,7 +316,7 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <span class="text-muted">ڈسکاؤنٹ / رعایت:</span>
-                            <input type="number" step="0.01" name="discount" id="pDiscount" class="form-control form-control-sm text-end" style="width: 110px;" value="0.00" oninput="calcPurchaseTotals()">
+                            <input type="number" step="0.01" name="discount" id="pDiscount" class="form-control form-control-sm text-end" style="width: 110px;" value="<?php echo htmlspecialchars($edit_purchase['discount'] ?? '0.00'); ?>" oninput="calcPurchaseTotals()">
                         </div>
 
                         <div class="d-flex justify-content-between border-top pt-2 mb-3">
@@ -237,7 +327,7 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <span class="fw-bold text-success">نقد ادا کی گئی رقم (Paid Now):</span>
-                            <input type="number" step="0.01" name="paid_amount" id="pPaidAmount" class="form-control form-control-sm text-end fw-bold text-success fs-6" style="width: 130px;" value="0.00" oninput="calcPurchaseTotals()">
+                            <input type="number" step="0.01" name="paid_amount" id="pPaidAmount" class="form-control form-control-sm text-end fw-bold text-success fs-6" style="width: 130px;" value="<?php echo htmlspecialchars($edit_purchase['paid_amount'] ?? '0.00'); ?>" oninput="calcPurchaseTotals()">
                         </div>
 
                         <div class="d-flex justify-content-between border-top pt-2">
@@ -259,47 +349,63 @@ require_once __DIR__ . '/includes/sidebar.php';
 
 <script>
 const productsData = <?php echo json_encode($products); ?>;
+const existingPurchaseItems = <?php echo json_encode($edit_items); ?>;
 let rowCount = 0;
 
-function addPurchaseRow() {
+function addPurchaseRow(preset = null) {
     rowCount++;
+    const currentRow = rowCount;
     const tbody = document.getElementById('purchaseItemsBody');
     const tr = document.createElement('tr');
-    tr.id = `row_${rowCount}`;
+    tr.id = `row_${currentRow}`;
 
     let options = '<option value="">پراڈکٹ منتخب کریں...</option>';
     productsData.forEach(p => {
-        options += `<option value="${p.id}" data-cost="${p.purchase_price}" data-unit="${p.unit_symbol}" data-stock="${p.current_stock}">${p.name_ur || p.name_en} (${p.unit_symbol})</option>`;
+        const sel = preset && Number(preset.product_id) === Number(p.id) ? 'selected' : '';
+        options += `<option value="${p.id}" data-cost="${p.purchase_price}" data-unit="${p.unit_symbol}" data-stock="${p.current_stock}" ${sel}>${p.name_ur || p.name_en} (${p.unit_symbol})</option>`;
     });
+
+    const presetQty = preset ? parseFloat(preset.quantity) : 1;
+    const presetCost = preset ? parseFloat(preset.unit_price).toFixed(2) : '0.00';
 
     tr.innerHTML = `
         <td>
-            <select name="items[${rowCount}][product_id]" class="form-select form-select-sm" data-searchable="true" required onchange="onProductSelect(${rowCount}, this)">
+            <select name="items[${currentRow}][product_id]" id="prod_${currentRow}" class="form-select form-select-sm" data-searchable="true" required onchange="onProductSelect(${currentRow}, this)">
                 ${options}
             </select>
         </td>
         <td>
-            <span class="text-muted small" id="stock_${rowCount}">-</span>
+            <span class="text-muted small" id="stock_${currentRow}">-</span>
         </td>
         <td>
             <div class="input-group input-group-sm">
-                <input type="number" step="0.01" min="0.01" name="items[${rowCount}][qty]" id="qty_${rowCount}" class="form-control fw-bold" value="1" required oninput="calcRow(${rowCount})">
-                <span class="input-group-text small" id="unit_${rowCount}">-</span>
+                <input type="number" step="0.01" min="0.01" name="items[${currentRow}][qty]" id="qty_${currentRow}" class="form-control fw-bold" value="${presetQty}" required oninput="calcRow(${currentRow})">
+                <span class="input-group-text small" id="unit_${currentRow}">-</span>
             </div>
         </td>
         <td>
-            <input type="number" step="0.01" min="0" name="items[${rowCount}][unit_price]" id="cost_${rowCount}" class="form-control form-control-sm fw-semibold" value="0.00" required oninput="calcRow(${rowCount})">
+            <input type="number" step="0.01" min="0" name="items[${currentRow}][unit_price]" id="cost_${currentRow}" class="form-control form-control-sm fw-semibold" value="${presetCost}" required oninput="calcRow(${currentRow})">
         </td>
         <td class="text-end fw-bold">
-            <span id="sub_${rowCount}">Rs. 0.00</span>
+            <span id="sub_${currentRow}">Rs. 0.00</span>
         </td>
         <td class="text-center">
-            <button type="button" class="btn btn-sm text-danger p-0 border-0" onclick="removePurchaseRow(${rowCount})">
+            <button type="button" class="btn btn-sm text-danger p-0 border-0" onclick="removePurchaseRow(${currentRow})">
                 <i class="bi bi-trash-fill"></i>
             </button>
         </td>
     `;
     tbody.appendChild(tr);
+
+    if (preset) {
+        const selEl = document.getElementById(`prod_${currentRow}`);
+        const opt = selEl.options[selEl.selectedIndex];
+        if (opt && opt.value) {
+            document.getElementById(`stock_${currentRow}`).innerText = `${opt.dataset.stock} ${opt.dataset.unit}`;
+            document.getElementById(`unit_${currentRow}`).innerText = opt.dataset.unit;
+        }
+        calcRow(currentRow);
+    }
 }
 
 function removePurchaseRow(id) {
@@ -361,9 +467,15 @@ function showSupplierBalance() {
     }
 }
 
-// Add first row on load
+// Add existing items in edit mode, or first empty row on load
 document.addEventListener("DOMContentLoaded", function() {
-    addPurchaseRow();
+    if (Array.isArray(existingPurchaseItems) && existingPurchaseItems.length > 0) {
+        existingPurchaseItems.forEach(item => addPurchaseRow(item));
+        showSupplierBalance();
+        calcPurchaseTotals();
+    } else {
+        addPurchaseRow();
+    }
 });
 </script>
 

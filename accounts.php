@@ -86,6 +86,89 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
+// Handle Edit Fund Transfer
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'edit_transfer') {
+    verify_csrf();
+    $transfer_id = (int)($_POST['transfer_id'] ?? 0);
+    $from_acc_id = (int)($_POST['from_account_id'] ?? 0);
+    $to_acc_id = (int)($_POST['to_account_id'] ?? 0);
+    $new_amount = round((float)($_POST['amount'] ?? 0), 2);
+    $transfer_date = $_POST['transfer_date'] ?? date('Y-m-d');
+    $note = trim($_POST['note'] ?? '');
+
+    if ($transfer_id <= 0 || $from_acc_id === $to_acc_id || $new_amount <= 0) {
+        $err = "Invalid transfer details! درست اکاؤنٹس اور رقم درج کریں۔";
+    } else {
+        $conn->begin_transaction();
+        try {
+            $old = db_fetch_one("SELECT * FROM account_transfers WHERE id = $transfer_id FOR UPDATE");
+            if (!$old) {
+                throw new Exception("Transfer record not found!");
+            }
+            $old_from = (int)$old['from_account_id'];
+            $old_to = (int)$old['to_account_id'];
+            $old_amt = (float)$old['amount'];
+
+            // Reverse old transfer
+            $conn->query("UPDATE accounts SET current_balance = current_balance + $old_amt WHERE id = $old_from");
+            $conn->query("UPDATE accounts SET current_balance = current_balance - $old_amt WHERE id = $old_to");
+
+            // Validate source balance after reversal
+            $from_acc = db_fetch_one("SELECT current_balance FROM accounts WHERE id = $from_acc_id FOR UPDATE");
+            if (!$from_acc || (float)$from_acc['current_balance'] < $new_amount) {
+                throw new Exception("Insufficient balance in source account! منتخب اکاؤنٹ میں ناکافی رقم ہے۔");
+            }
+
+            // Apply new transfer
+            $conn->query("UPDATE accounts SET current_balance = current_balance - $new_amount WHERE id = $from_acc_id");
+            $conn->query("UPDATE accounts SET current_balance = current_balance + $new_amount WHERE id = $to_acc_id");
+
+            $note_esc = db_escape($note);
+            $date_esc = db_escape($transfer_date);
+            $conn->query("UPDATE account_transfers SET from_account_id = $from_acc_id, to_account_id = $to_acc_id, amount = $new_amount, transfer_date = '$date_esc', note = '$note_esc' WHERE id = $transfer_id");
+
+            log_audit("Edit Transfer", "account_transfers", $transfer_id, "Old: $old_amt -> New: $new_amount");
+            $conn->commit();
+            $msg = "Transfer updated safely! ٹرانسفر اپ ڈیٹ ہو گیا۔";
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = $e->getMessage();
+        }
+    }
+}
+
+// Handle Delete Fund Transfer
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_transfer') {
+    verify_csrf();
+    $transfer_id = (int)($_POST['transfer_id'] ?? 0);
+
+    if ($transfer_id > 0) {
+        $conn->begin_transaction();
+        try {
+            $old = db_fetch_one("SELECT * FROM account_transfers WHERE id = $transfer_id FOR UPDATE");
+            if (!$old) {
+                throw new Exception("Transfer record not found!");
+            }
+            $old_from = (int)$old['from_account_id'];
+            $old_to = (int)$old['to_account_id'];
+            $old_amt = (float)$old['amount'];
+
+            // Reverse transfer balances
+            $conn->query("UPDATE accounts SET current_balance = current_balance + $old_amt WHERE id = $old_from");
+            $conn->query("UPDATE accounts SET current_balance = current_balance - $old_amt WHERE id = $old_to");
+
+            $conn->query("DELETE FROM account_transfers WHERE id = $transfer_id");
+            log_audit("Delete Transfer", "account_transfers", $transfer_id, "Reversed: $old_amt ($old_from -> $old_to)");
+
+            $conn->commit();
+            $msg = "Transfer deleted and account balances restored! ٹرانسفر حذف ہو گیا اور بیلنس بحال کر دیا گیا۔";
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = $e->getMessage();
+        }
+    }
+}
+
 $accounts = db_fetch_all("SELECT * FROM accounts WHERE status = 'active' ORDER BY account_type ASC, id ASC");
 
 // Transfers history
@@ -185,11 +268,12 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <th class="text-end fw-bold">رقم (Amount)</th>
                         <th>تفصیل / نوٹ</th>
                         <th>صارف</th>
+                        <th class="text-center" style="width: 100px;">کارروائی</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($transfers)): ?>
-                        <tr><td colspan="7" class="text-center py-4 text-muted">ابھی تک کوئی فنڈز ٹرانسفر نہیں ہوا</td></tr>
+                        <tr><td colspan="8" class="text-center py-4 text-muted">ابھی تک کوئی فنڈز ٹرانسفر نہیں ہوا</td></tr>
                     <?php else: ?>
                         <?php foreach ($transfers as $t): ?>
                             <tr>
@@ -200,6 +284,21 @@ require_once __DIR__ . '/includes/sidebar.php';
                                 <td class="text-end fw-bold fs-6 text-primary"><?php echo format_currency($t['amount']); ?></td>
                                 <td class="small"><?php echo htmlspecialchars($t['note'] ?: '-'); ?></td>
                                 <td class="small text-muted"><?php echo htmlspecialchars($t['user_name'] ?? 'Admin'); ?></td>
+                                <td class="text-center">
+                                    <div class="btn-group btn-group-sm">
+                                        <button type="button" class="btn btn-outline-primary" title="ترمیم (Edit)" onclick='openEditTransferModal(<?php echo json_encode($t, JSON_HEX_APOS | JSON_HEX_QUOT); ?>)'>
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                        <form method="POST" action="accounts.php" class="d-inline" onsubmit="return confirm('کیا آپ واقعی یہ ٹرانسفر حذف کرنا چاہتے ہیں؟ دونوں اکاؤنٹس کا بیلنس واپس بحال ہو جائے گا۔');">
+                                            <?php echo csrf_field(); ?>
+                                            <input type="hidden" name="action" value="delete_transfer">
+                                            <input type="hidden" name="transfer_id" value="<?php echo $t['id']; ?>">
+                                            <button type="submit" class="btn btn-outline-danger" title="حذف کریں (Delete)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -324,7 +423,78 @@ require_once __DIR__ . '/includes/sidebar.php';
     </div>
 </div>
 
+<!-- Edit Transfer Modal -->
+<div class="modal fade" id="editTransferModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-primary text-white py-3">
+                <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square me-2"></i> فنڈز ٹرانسفر میں ترمیم کریں</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="accounts.php">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="edit_transfer">
+                <input type="hidden" name="transfer_id" id="editTrfId">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">کس اکاؤنٹ سے (From) *</label>
+                        <select name="from_account_id" id="editTrfFrom" class="form-select" required>
+                            <?php foreach ($accounts as $acc): ?>
+                                <option value="<?php echo $acc['id']; ?>"><?php echo htmlspecialchars($acc['account_name']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">کس اکاؤنٹ میں (To) *</label>
+                        <select name="to_account_id" id="editTrfTo" class="form-select" required>
+                            <?php foreach ($accounts as $acc): ?>
+                                <option value="<?php echo $acc['id']; ?>"><?php echo htmlspecialchars($acc['account_name']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">رقم (Amount) *</label>
+                        <div class="input-group input-group-lg">
+                            <span class="input-group-text bg-light fw-bold">Rs.</span>
+                            <input type="number" step="0.01" min="0.01" name="amount" id="editTrfAmt" class="form-control fw-bold text-primary fs-4" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">تاریخ منتقلی</label>
+                        <input type="date" name="transfer_date" id="editTrfDate" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">وضاحت / ریمارکس</label>
+                        <input type="text" name="note" id="editTrfNote" class="form-control">
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">منسوخ</button>
+                    <button type="submit" class="btn btn-primary fw-bold px-4">اپ ڈیٹ کریں</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script>
+function openEditTransferModal(t) {
+    document.getElementById('editTrfId').value = t.id;
+    const fromEl = document.getElementById('editTrfFrom');
+    const toEl = document.getElementById('editTrfTo');
+    if (typeof syncSearchableSelect === 'function') {
+        syncSearchableSelect(fromEl, t.from_account_id);
+        syncSearchableSelect(toEl, t.to_account_id);
+    } else {
+        fromEl.value = t.from_account_id;
+        toEl.value = t.to_account_id;
+    }
+    document.getElementById('editTrfAmt').value = t.amount;
+    document.getElementById('editTrfDate').value = t.transfer_date;
+    document.getElementById('editTrfNote').value = t.note || '';
+    new bootstrap.Modal(document.getElementById('editTransferModal')).show();
+}
+
 function openAddAccountModal() {
     document.getElementById('accModalTitle').innerText = 'نیا اکاؤنٹ شامل کریں';
     document.getElementById('modalAccId').value = '0';

@@ -64,6 +64,119 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
+// Handle Edit Supplier Payment
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'edit_supplier_payment') {
+    verify_csrf();
+    $ledger_id = (int)($_POST['ledger_id'] ?? 0);
+    $new_amount = round((float)($_POST['amount'] ?? 0), 2);
+    $new_account_id = (int)($_POST['account_id'] ?? 1);
+    $new_notes = trim($_POST['notes'] ?? '');
+    $new_ref = trim($_POST['ref_no'] ?? '');
+
+    if ($ledger_id <= 0 || $new_amount <= 0) {
+        $err = "Please enter a valid payment amount! درست رقم درج کریں۔";
+    } else {
+        $conn->begin_transaction();
+        try {
+            $old = db_fetch_one("SELECT * FROM supplier_ledger WHERE id = $ledger_id AND supplier_id = $supplier_id FOR UPDATE");
+            if (!$old || $old['transaction_type'] !== 'payment') {
+                throw new Exception("Only payment entries can be edited here! صرف ادائیگی کی انٹری میں ترمیم ممکن ہے۔");
+            }
+            $old_amount = (float)$old['debit'];
+            $old_acc = (int)$old['account_id'];
+            $ref_id = (int)$old['reference_id'];
+
+            // Reverse old account & open shift cash supplier payments
+            if ($old_acc > 0 && $old_amount > 0) {
+                $conn->query("UPDATE accounts SET current_balance = current_balance + $old_amount WHERE id = $old_acc");
+                if ($old_acc === 1) {
+                    $conn->query("UPDATE shifts SET cash_supplier_payments = GREATEST(0, cash_supplier_payments - $old_amount) WHERE status = 'open' AND DATE(start_time) = DATE('" . db_escape($old['created_at']) . "')");
+                }
+            }
+
+            // Apply new account & open shift cash supplier payments
+            if ($new_account_id > 0) {
+                $conn->query("UPDATE accounts SET current_balance = current_balance - $new_amount WHERE id = $new_account_id");
+                if ($new_account_id === 1) {
+                    $conn->query("UPDATE shifts SET cash_supplier_payments = cash_supplier_payments + $new_amount WHERE status = 'open' AND DATE(start_time) = DATE('" . db_escape($old['created_at']) . "')");
+                }
+            }
+
+            $n_esc = db_escape($new_notes);
+            $r_esc = db_escape($new_ref);
+            $conn->query("UPDATE supplier_ledger SET debit = $new_amount, account_id = $new_account_id, reference_no = '$r_esc', notes = '$n_esc' WHERE id = $ledger_id");
+
+            // Sync linked purchase invoice if this payment was recorded with a purchase
+            if ($ref_id > 0) {
+                $pur = db_fetch_one("SELECT grand_total, paid_amount FROM purchases WHERE id = $ref_id FOR UPDATE");
+                if ($pur) {
+                    $new_pur_paid = max(0, (float)$pur['paid_amount'] - $old_amount + $new_amount);
+                    $new_pur_bal = max(0, (float)$pur['grand_total'] - $new_pur_paid);
+                    $new_ptype = $new_pur_paid >= (float)$pur['grand_total'] ? 'cash' : ($new_pur_paid > 0 ? 'partial' : 'credit');
+                    $conn->query("UPDATE purchases SET paid_amount = $new_pur_paid, balance_amount = $new_pur_bal, payment_account_id = $new_account_id, payment_type = '$new_ptype' WHERE id = $ref_id");
+                }
+            }
+
+            $final_bal = recalculate_supplier_ledger($supplier_id);
+            log_audit("Edit Supplier Payment", "supplier_ledger", $ledger_id, "Supplier: $supplier_id, Old: $old_amount -> New: $new_amount, Bal: $final_bal");
+
+            $conn->commit();
+            $msg = "Payment updated and supplier balance recalculated! ادائیگی اپ ڈیٹ ہو گئی۔";
+            $supplier = db_fetch_one("SELECT * FROM suppliers WHERE id = $supplier_id");
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = "Error: " . $e->getMessage();
+        }
+    }
+}
+
+// Handle Delete Supplier Payment
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_supplier_payment') {
+    verify_csrf();
+    $ledger_id = (int)($_POST['ledger_id'] ?? 0);
+
+    if ($ledger_id > 0) {
+        $conn->begin_transaction();
+        try {
+            $old = db_fetch_one("SELECT * FROM supplier_ledger WHERE id = $ledger_id AND supplier_id = $supplier_id FOR UPDATE");
+            if (!$old || $old['transaction_type'] !== 'payment') {
+                throw new Exception("Only payment entries can be deleted here! صرف ادائیگی کی انٹری حذف کی جا سکتی ہے۔");
+            }
+            $old_amount = (float)$old['debit'];
+            $old_acc = (int)$old['account_id'];
+            $ref_id = (int)$old['reference_id'];
+
+            if ($old_acc > 0 && $old_amount > 0) {
+                $conn->query("UPDATE accounts SET current_balance = current_balance + $old_amount WHERE id = $old_acc");
+                if ($old_acc === 1) {
+                    $conn->query("UPDATE shifts SET cash_supplier_payments = GREATEST(0, cash_supplier_payments - $old_amount) WHERE status = 'open' AND DATE(start_time) = DATE('" . db_escape($old['created_at']) . "')");
+                }
+            }
+
+            if ($ref_id > 0) {
+                $pur = db_fetch_one("SELECT grand_total, paid_amount FROM purchases WHERE id = $ref_id FOR UPDATE");
+                if ($pur) {
+                    $new_pur_paid = max(0, (float)$pur['paid_amount'] - $old_amount);
+                    $new_pur_bal = max(0, (float)$pur['grand_total'] - $new_pur_paid);
+                    $new_ptype = $new_pur_paid >= (float)$pur['grand_total'] ? 'cash' : ($new_pur_paid > 0 ? 'partial' : 'credit');
+                    $conn->query("UPDATE purchases SET paid_amount = $new_pur_paid, balance_amount = $new_pur_bal, payment_type = '$new_ptype' WHERE id = $ref_id");
+                }
+            }
+
+            $conn->query("DELETE FROM supplier_ledger WHERE id = $ledger_id");
+            $final_bal = recalculate_supplier_ledger($supplier_id);
+
+            log_audit("Delete Supplier Payment", "supplier_ledger", $ledger_id, "Supplier: $supplier_id, Reversed: $old_amount, New Bal: $final_bal");
+            $conn->commit();
+            $msg = "Payment deleted and supplier balance restored! ادائیگی حذف ہو گئی اور کھاتہ اپ ڈیٹ کر دیا گیا۔";
+            $supplier = db_fetch_one("SELECT * FROM suppliers WHERE id = $supplier_id");
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = "Error: " . $e->getMessage();
+        }
+    }
+}
+
 // Fetch ledger entries
 $ledger = db_fetch_all("SELECT sl.*, a.account_name, u.full_name AS user_name 
                         FROM supplier_ledger sl 
@@ -135,11 +248,12 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <th class="text-end text-danger fw-bold">خریداری بل (Credit)</th>
                         <th class="text-end fw-bold">بقایا رقم (Balance)</th>
                         <th>صارف</th>
+                        <th class="text-center" style="width: 100px;">کارروائی</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($ledger)): ?>
-                        <tr><td colspan="7" class="text-center py-5 text-muted">ابھی تک کوئی لین دین درج نہیں ہے</td></tr>
+                        <tr><td colspan="8" class="text-center py-5 text-muted">ابھی تک کوئی لین دین درج نہیں ہے</td></tr>
                     <?php else: ?>
                         <?php foreach ($ledger as $l): ?>
                             <tr>
@@ -167,6 +281,29 @@ require_once __DIR__ . '/includes/sidebar.php';
                                     <?php echo format_currency($l['balance_after']); ?>
                                 </td>
                                 <td class="small text-muted"><?php echo htmlspecialchars($l['user_name'] ?? 'Admin'); ?></td>
+                                <td class="text-center">
+                                    <?php if ($l['transaction_type'] === 'payment'): ?>
+                                        <div class="btn-group btn-group-sm">
+                                            <button type="button" class="btn btn-outline-primary" title="ترمیم (Edit)" onclick='openEditSuppPayment(<?php echo json_encode($l, JSON_HEX_APOS | JSON_HEX_QUOT); ?>)'>
+                                                <i class="bi bi-pencil-square"></i>
+                                            </button>
+                                            <form method="POST" action="supplier_ledger.php?id=<?php echo $supplier_id; ?>" class="d-inline" onsubmit="return confirm('کیا آپ واقعی یہ ادائیگی حذف کرنا چاہتے ہیں؟ سپلائر کا کھاتہ اور اکاؤنٹ بیلنس اپ ڈیٹ ہو جائے گا۔');">
+                                                <?php echo csrf_field(); ?>
+                                                <input type="hidden" name="action" value="delete_supplier_payment">
+                                                <input type="hidden" name="ledger_id" value="<?php echo $l['id']; ?>">
+                                                <button type="submit" class="btn btn-outline-danger" title="حذف کریں (Delete)">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    <?php elseif ($l['transaction_type'] === 'purchase' && $l['reference_id'] > 0): ?>
+                                        <a href="purchase_create.php?edit_id=<?php echo (int)$l['reference_id']; ?>" class="btn btn-sm btn-outline-secondary" title="خریداری بل میں ترمیم کریں">
+                                            <i class="bi bi-receipt"></i>
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="text-muted small">-</span>
+                                    <?php endif; ?>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -238,6 +375,67 @@ require_once __DIR__ . '/includes/sidebar.php';
 </div>
 
 </div><!-- #report-print-area -->
+
+<!-- Modal Edit Supplier Payment -->
+<div class="modal fade" id="editSuppPaymentModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-primary text-white py-3">
+                <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square me-2"></i> سپلائر ادائیگی میں ترمیم کریں</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="supplier_ledger.php?id=<?php echo $supplier_id; ?>">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="edit_supplier_payment">
+                <input type="hidden" name="ledger_id" id="editSuppPayId">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">ادا کردہ رقم (Amount Paid) *</label>
+                        <div class="input-group input-group-lg">
+                            <span class="input-group-text bg-light fw-bold">Rs.</span>
+                            <input type="number" step="0.01" min="0.01" name="amount" id="editSuppPayAmt" class="form-control fw-bold text-success" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">کس اکاؤنٹ سے ادائیگی کی گئی؟ *</label>
+                        <select name="account_id" id="editSuppPayAcc" class="form-select" required>
+                            <?php foreach ($accounts as $acc): ?>
+                                <option value="<?php echo $acc['id']; ?>">
+                                    <?php echo htmlspecialchars($acc['account_name']); ?> (موجودہ: <?php echo format_currency($acc['current_balance']); ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">چیک / رسید نمبر (Ref #)</label>
+                        <input type="text" name="ref_no" id="editSuppPayRef" class="form-control">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">تفصیل / ریمارکس</label>
+                        <textarea name="notes" id="editSuppPayNotes" class="form-control" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">منسوخ</button>
+                    <button type="submit" class="btn btn-primary fw-bold px-4">اپ ڈیٹ کریں</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function openEditSuppPayment(l) {
+    document.getElementById('editSuppPayId').value = l.id;
+    document.getElementById('editSuppPayAmt').value = l.debit;
+    const accEl = document.getElementById('editSuppPayAcc');
+    if (typeof syncSearchableSelect === 'function') syncSearchableSelect(accEl, l.account_id || 1);
+    else accEl.value = l.account_id || 1;
+    document.getElementById('editSuppPayRef').value = l.reference_no || '';
+    document.getElementById('editSuppPayNotes').value = l.notes || '';
+    new bootstrap.Modal(document.getElementById('editSuppPayModal')).show();
+}
+</script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
 

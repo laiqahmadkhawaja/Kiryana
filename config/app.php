@@ -93,3 +93,43 @@ function verify_csrf() {
         }
     }
 }
+
+/**
+ * Recalculate running balance_after for all rows of a customer's ledger
+ * and sync customers.current_balance. Returns the final balance.
+ */
+function recalculate_customer_ledger($customer_id) {
+    global $conn;
+    $cid = (int)$customer_id;
+    $rows = db_fetch_all("SELECT id, debit, credit FROM customer_ledger WHERE customer_id = $cid ORDER BY id ASC");
+    $running = 0.00;
+    foreach ($rows as $row) {
+        $running += (float)$row['debit'] - (float)$row['credit'];
+        $bal = round($running, 2);
+        $rid = (int)$row['id'];
+        $conn->query("UPDATE customer_ledger SET balance_after = $bal WHERE id = $rid");
+    }
+    $final_bal = round($running, 2);
+    $conn->query("UPDATE customers SET current_balance = $final_bal WHERE id = $cid");
+    return $final_bal;
+}
+
+/**
+ * Recalculate running balance_after for all rows of a supplier's ledger
+ * and sync suppliers.current_balance. Returns the final balance.
+ */
+function recalculate_supplier_ledger($supplier_id) {
+    global $conn;
+    $sid = (int)$supplier_id;
+    $rows = db_fetch_all("SELECT id, debit, credit FROM supplier_ledger WHERE supplier_id = $sid ORDER BY id ASC");
+    $running = 0.00;
+    foreach ($rows as $row) {
+        $running += (float)$row['credit'] - (float)$row['debit'];
+        $bal = round($running, 2);
+        $rid = (int)$row['id'];
+        $conn->query("UPDATE supplier_ledger SET balance_after = $bal WHERE id = $rid");
+    }
+    $final_bal = round($running, 2);
+    $conn->query("UPDATE suppliers SET current_balance = $final_bal WHERE id = $sid");
+    return $final_bal;
+}

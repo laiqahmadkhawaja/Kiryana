@@ -29,9 +29,9 @@ $currency = get_setting('currency_symbol', 'Rs.');
     <!-- Tom Select (Searchable Select) -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css">
     <!-- App Custom CSS -->
-    <link rel="stylesheet" href="assets/css/style.css">
+    <link rel="stylesheet" href="assets/css/style.css?v=<?php echo filemtime(__DIR__ . '/../assets/css/style.css'); ?>">
     <?php if ($is_rtl): ?>
-    <link rel="stylesheet" href="assets/css/rtl.css">
+    <link rel="stylesheet" href="assets/css/rtl.css?v=<?php echo filemtime(__DIR__ . '/../assets/css/rtl.css'); ?>">
     <?php endif; ?>
 </head>
 <body dir="<?php echo $is_rtl ? 'rtl' : 'ltr'; ?>">

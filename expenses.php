@@ -7,44 +7,113 @@ require_login();
 $msg = '';
 $err = '';
 
-// Handle Add Expense
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'save_expense') {
+// Handle Add / Edit Expense
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array($_POST['action'], ['save_expense', 'edit_expense'])) {
     verify_csrf();
 
+    $is_edit = ($_POST['action'] === 'edit_expense');
+    $expense_id = (int)($_POST['expense_id'] ?? 0);
     $category_id = (int)($_POST['category_id'] ?? 0);
     $account_id = (int)($_POST['account_id'] ?? 1);
-    $amount = (float)($_POST['amount'] ?? 0);
+    $amount = round((float)($_POST['amount'] ?? 0), 2);
     $expense_date = $_POST['expense_date'] ?? date('Y-m-d');
     $description = trim($_POST['description'] ?? '');
     $reference_no = trim($_POST['reference_no'] ?? ('EXP-' . date('Ymd-His')));
 
-    if ($category_id <= 0 || $amount <= 0) {
+    if ($category_id <= 0 || $amount <= 0 || ($is_edit && $expense_id <= 0)) {
         $err = "Please select category and enter valid amount! کیٹیگری اور رقم درست لکھیں۔";
     } else {
         $conn->begin_transaction();
         try {
             $user_id = (int)$_SESSION['user_id'];
-            $shift = get_active_shift();
-            $shift_id = $shift ? (int)$shift['id'] : 0;
             $desc_esc = db_escape($description);
             $ref_esc = db_escape($reference_no);
+            $date_esc = db_escape($expense_date);
 
-            // 1. Insert expense
-            $conn->query("INSERT INTO expenses (category_id, account_id, shift_id, amount, expense_date, description, reference_no, created_by) 
-                          VALUES ($category_id, $account_id, $shift_id, $amount, '$expense_date', '$desc_esc', '$ref_esc', $user_id)");
+            if ($is_edit) {
+                $old = db_fetch_one("SELECT * FROM expenses WHERE id = $expense_id FOR UPDATE");
+                if (!$old) {
+                    throw new Exception("Expense record not found! خرچہ ریکارڈ نہیں ملا۔");
+                }
+                $old_amt = (float)$old['amount'];
+                $old_acc = (int)$old['account_id'];
+                $old_shift = (int)$old['shift_id'];
 
-            // 2. Deduct from payment account
-            $conn->query("UPDATE accounts SET current_balance = current_balance - $amount WHERE id = $account_id");
+                // Reverse old account & shift effect
+                $conn->query("UPDATE accounts SET current_balance = current_balance + $old_amt WHERE id = $old_acc");
+                if ($old_shift > 0 && $old_acc === 1) {
+                    $conn->query("UPDATE shifts SET cash_expenses = GREATEST(0, cash_expenses - $old_amt) WHERE id = $old_shift AND status = 'open'");
+                }
 
-            // 3. Update shift expenses if cash
-            if ($shift_id > 0 && $account_id == 1) {
-                $conn->query("UPDATE shifts SET cash_expenses = cash_expenses + $amount WHERE id = $shift_id");
+                // Update expense record
+                $conn->query("UPDATE expenses SET category_id = $category_id, account_id = $account_id, amount = $amount, expense_date = '$date_esc', description = '$desc_esc', reference_no = '$ref_esc' WHERE id = $expense_id");
+
+                // Apply new account & shift effect
+                $conn->query("UPDATE accounts SET current_balance = current_balance - $amount WHERE id = $account_id");
+                if ($old_shift > 0 && $account_id === 1) {
+                    $conn->query("UPDATE shifts SET cash_expenses = cash_expenses + $amount WHERE id = $old_shift AND status = 'open'");
+                }
+
+                log_audit("Edit Expense", "expenses", $expense_id, "Old: $old_amt (Acc $old_acc) -> New: $amount (Acc $account_id)");
+                $conn->commit();
+                $msg = "Expense updated safely! خرچہ کامیابی سے اپ ڈیٹ ہو گیا۔";
+            } else {
+                $shift = get_active_shift();
+                $shift_id = $shift ? (int)$shift['id'] : 0;
+
+                // 1. Insert expense
+                $conn->query("INSERT INTO expenses (category_id, account_id, shift_id, amount, expense_date, description, reference_no, created_by) 
+                              VALUES ($category_id, $account_id, $shift_id, $amount, '$date_esc', '$desc_esc', '$ref_esc', $user_id)");
+
+                // 2. Deduct from payment account
+                $conn->query("UPDATE accounts SET current_balance = current_balance - $amount WHERE id = $account_id");
+
+                // 3. Update shift expenses if cash
+                if ($shift_id > 0 && $account_id == 1) {
+                    $conn->query("UPDATE shifts SET cash_expenses = cash_expenses + $amount WHERE id = $shift_id");
+                }
+
+                log_audit("Add Expense", "expenses", $conn->insert_id, "Amount: $amount, Cat: $category_id");
+
+                $conn->commit();
+                $msg = "Expense of " . format_currency($amount) . " recorded successfully! خرچہ درج ہو گیا۔";
+            }
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = $e->getMessage();
+        }
+    }
+}
+
+// Handle Delete Expense
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_expense') {
+    verify_csrf();
+    $expense_id = (int)($_POST['expense_id'] ?? 0);
+
+    if ($expense_id > 0) {
+        $conn->begin_transaction();
+        try {
+            $old = db_fetch_one("SELECT * FROM expenses WHERE id = $expense_id FOR UPDATE");
+            if (!$old) {
+                throw new Exception("Expense record not found! خرچہ ریکارڈ نہیں ملا۔");
+            }
+            $old_amt = (float)$old['amount'];
+            $old_acc = (int)$old['account_id'];
+            $old_shift = (int)$old['shift_id'];
+
+            // Reverse account balance
+            $conn->query("UPDATE accounts SET current_balance = current_balance + $old_amt WHERE id = $old_acc");
+
+            // Reverse shift cash expenses if still open
+            if ($old_shift > 0 && $old_acc === 1) {
+                $conn->query("UPDATE shifts SET cash_expenses = GREATEST(0, cash_expenses - $old_amt) WHERE id = $old_shift AND status = 'open'");
             }
 
-            log_audit("Add Expense", "expenses", $conn->insert_id, "Amount: $amount, Cat: $category_id");
+            $conn->query("DELETE FROM expenses WHERE id = $expense_id");
+            log_audit("Delete Expense", "expenses", $expense_id, "Reversed Amount: $old_amt, Acc: $old_acc, Ref: " . $old['reference_no']);
 
             $conn->commit();
-            $msg = "Expense of " . format_currency($amount) . " recorded successfully! خرچہ درج ہو گیا۔";
+            $msg = "Expense deleted and account balance restored! خرچہ حذف ہو گیا اور رقم اکاؤنٹ میں واپس آ گئی۔";
         } catch (Exception $e) {
             $conn->rollback();
             $err = $e->getMessage();
@@ -174,11 +243,12 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <th>حوالہ #</th>
                         <th class="text-end fw-bold">رقم خرچ</th>
                         <th>صارف</th>
+                        <th class="text-center" style="width: 110px;">کارروائی</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($expenses)): ?>
-                        <tr><td colspan="8" class="text-center py-5 text-muted">اس مدت میں کوئی خرچہ درج نہیں ہوا</td></tr>
+                        <tr><td colspan="9" class="text-center py-5 text-muted">اس مدت میں کوئی خرچہ درج نہیں ہوا</td></tr>
                     <?php else: ?>
                         <?php foreach ($expenses as $i => $e): ?>
                             <tr>
@@ -194,6 +264,21 @@ require_once __DIR__ . '/includes/sidebar.php';
                                 <td><code><?php echo htmlspecialchars($e['reference_no'] ?: '-'); ?></code></td>
                                 <td class="text-end fw-bold text-danger fs-6"><?php echo format_currency($e['amount']); ?></td>
                                 <td class="small text-muted"><?php echo htmlspecialchars($e['user_name'] ?? 'Admin'); ?></td>
+                                <td class="text-center">
+                                    <div class="btn-group btn-group-sm">
+                                        <button type="button" class="btn btn-outline-primary" title="ترمیم (Edit)" onclick='openEditExpenseModal(<?php echo json_encode($e, JSON_HEX_APOS | JSON_HEX_QUOT); ?>)'>
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                        <form method="POST" action="expenses.php" class="d-inline" onsubmit="return confirm('کیا آپ واقعی یہ خرچہ حذف کرنا چاہتے ہیں؟ رقم اکاؤنٹ میں واپس آ جائے گی۔');">
+                                            <?php echo csrf_field(); ?>
+                                            <input type="hidden" name="action" value="delete_expense">
+                                            <input type="hidden" name="expense_id" value="<?php echo $e['id']; ?>">
+                                            <button type="submit" class="btn btn-outline-danger" title="حذف کریں (Delete)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -300,6 +385,89 @@ require_once __DIR__ . '/includes/sidebar.php';
         </div>
     </div>
 </div>
+
+<!-- Modal Edit Expense -->
+<div class="modal fade" id="editExpenseModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-primary text-white py-3">
+                <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square me-2"></i> خرچہ میں ترمیم کریں (Edit Expense)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="expenses.php">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="edit_expense">
+                <input type="hidden" name="expense_id" id="editExpId">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">اخراجات کیٹیگری *</label>
+                        <select name="category_id" id="editExpCat" class="form-select" required>
+                            <?php foreach ($categories as $c): ?>
+                                <option value="<?php echo $c['id']; ?>">
+                                    <?php echo htmlspecialchars($lang === 'ur' ? ($c['name_ur'] ?: $c['name_en']) : $c['name_en']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">خرچ کی رقم (Amount) *</label>
+                        <div class="input-group input-group-lg">
+                            <span class="input-group-text bg-light fw-bold">Rs.</span>
+                            <input type="number" step="0.01" min="0.01" name="amount" id="editExpAmt" class="form-control fw-bold text-danger fs-4" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">کس اکاؤنٹ سے ادا کیا؟ *</label>
+                        <select name="account_id" id="editExpAcc" class="form-select" required>
+                            <?php foreach ($accounts as $acc): ?>
+                                <option value="<?php echo $acc['id']; ?>">
+                                    <?php echo htmlspecialchars($acc['account_name']); ?> (موجودہ: <?php echo format_currency($acc['current_balance']); ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">تاریخ خرچہ</label>
+                            <input type="date" name="expense_date" id="editExpDate" class="form-control" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">رسید یا واؤچر #</label>
+                            <input type="text" name="reference_no" id="editExpRef" class="form-control">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">تفصیل / وضاحت</label>
+                        <textarea name="description" id="editExpDesc" class="form-control" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">منسوخ</button>
+                    <button type="submit" class="btn btn-primary fw-bold px-4">اپ ڈیٹ کریں</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function openEditExpenseModal(e) {
+    document.getElementById('editExpId').value = e.id;
+    const catEl = document.getElementById('editExpCat');
+    if (typeof syncSearchableSelect === 'function') syncSearchableSelect(catEl, e.category_id);
+    else catEl.value = e.category_id;
+
+    const accEl = document.getElementById('editExpAcc');
+    if (typeof syncSearchableSelect === 'function') syncSearchableSelect(accEl, e.account_id);
+    else accEl.value = e.account_id;
+
+    document.getElementById('editExpAmt').value = e.amount;
+    document.getElementById('editExpDate').value = e.expense_date;
+    document.getElementById('editExpRef').value = e.reference_no || '';
+    document.getElementById('editExpDesc').value = e.description || '';
+    new bootstrap.Modal(document.getElementById('editExpenseModal')).show();
+}
+</script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
 
