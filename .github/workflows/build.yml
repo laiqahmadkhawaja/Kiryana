@@ -26,7 +26,10 @@ jobs:
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          if [ ! -d "$ANDROID_HOME/ndk" ] || [ -z "$(ls -A "$ANDROID_HOME/ndk" 2>/dev/null)" ]; then
+            "$SDKMANAGER" "ndk;26.3.11579264"
+          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
@@ -46,7 +49,8 @@ jobs:
           set -e
           sudo apt-get update && sudo apt-get install -y autoconf bison re2c pkg-config make
 
-          NDK_DIR="$ANDROID_HOME/ndk/26.3.11579264"
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)}"
+          echo "Using NDK: $NDK_DIR"
           TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64"
           export AR="$TOOLCHAIN/bin/llvm-ar"
           export CC="$TOOLCHAIN/bin/aarch64-linux-android24-clang"
@@ -82,6 +86,13 @@ jobs:
           export SQLITE_LIBS="-L$PREFIX/lib -lsqlite3"
           export ac_cv_func_getaddrinfo=yes
           export ac_cv_c_bigendian_php=no
+          export ac_cv_func_res_nsearch=no
+          export ac_cv_func_res_search=no
+          export ac_cv_func_dn_expand=no
+          export ac_cv_func_dn_skipname=no
+          export ac_cv_have_decl_isfinite=yes
+          export ac_cv_have_decl_isnan=yes
+          export ac_cv_have_decl_isinf=yes
 
           CFLAGS="-O2 -fPIE" LDFLAGS="-pie" ./configure \
             --host=aarch64-linux-android \
