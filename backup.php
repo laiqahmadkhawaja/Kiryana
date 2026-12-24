@@ -7,6 +7,14 @@ require_role(['admin']);
 
 $is_sqlite = ($conn instanceof SqliteMysqliConn);
 
+// Flush SQLite WAL before native Android backup
+if ($is_sqlite && isset($_GET['prepare_sqlite'])) {
+    $conn->query("PRAGMA wal_checkpoint(TRUNCATE)");
+    header('Content-Type: application/json');
+    echo json_encode(['success' => true]);
+    exit;
+}
+
 // Handle Backup Download (Auto-detect .db on Android/SQLite vs .sql on Desktop/MySQL)
 if (isset($_GET['download'])) {
     if ($is_sqlite) {
@@ -127,10 +135,22 @@ require_once __DIR__ . '/includes/sidebar.php';
                         ایک کلک سے پوری ڈیٹابیس کی مکمل <code>.sql</code> فائل اپنے کمپیوٹر میں ڈاؤن لوڈ کریں تاکہ سسٹم خراب ہونے کی صورت میں بھی ریکارڈ محفوظ رہے۔
                     <?php endif; ?>
                 </p>
-                <a href="backup.php?download=auto" class="btn btn-success btn-lg fw-bold px-4 shadow-sm" download>
+                <a href="backup.php?download=auto" onclick="return handleBackupDownload(event)" class="btn btn-success btn-lg fw-bold px-4 shadow-sm" download>
                     <i class="bi bi-cloud-download-fill me-1"></i>
                     <?php echo $is_sqlite ? 'بیک اپ (.db) ڈاؤن لوڈ کریں' : 'بیک اپ (.sql) ڈاؤن لوڈ کریں'; ?>
                 </a>
+                <script>
+                function handleBackupDownload(e) {
+                    if (window.KiryanaAndroid && typeof window.KiryanaAndroid.exportSqliteBackup === 'function') {
+                        e.preventDefault();
+                        fetch('backup.php?prepare_sqlite=1')
+                            .then(() => window.KiryanaAndroid.exportSqliteBackup())
+                            .catch(() => window.KiryanaAndroid.exportSqliteBackup());
+                        return false;
+                    }
+                    return true;
+                }
+                </script>
             </div>
         </div>
     </div>

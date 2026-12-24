@@ -18,6 +18,7 @@ import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
@@ -125,6 +126,8 @@ public class MainActivity extends AppCompatActivity {
                 });
             }
         });
+
+        webView.addJavascriptInterface(new AndroidBridge(), "KiryanaAndroid");
 
         webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
             String filename = URLUtil.guessFileName(url, contentDisposition, mimetype);
@@ -301,6 +304,44 @@ public class MainActivity extends AppCompatActivity {
             appendLog("OTA updated to " + remoteCommit);
         } catch (Exception e) {
             appendLog("OTA skipped (offline or unavailable): " + e.getMessage());
+        }
+    }
+
+    public class AndroidBridge {
+        @JavascriptInterface
+        public void exportSqliteBackup() {
+            new Thread(() -> {
+                File dbFile = new File(getFilesDir(), "kiryana.db");
+                if (!dbFile.exists()) {
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "Database file not found!", Toast.LENGTH_LONG).show());
+                    return;
+                }
+                String ts = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date());
+                String filename = "kiryana_db_backup_" + ts + ".db";
+                try (InputStream in = new FileInputStream(dbFile)) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+                        values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+                        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                        if (uri != null) {
+                            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                                copyStream(in, out);
+                            }
+                        }
+                    } else {
+                        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                        if (!dir.exists()) dir.mkdirs();
+                        try (OutputStream out = new FileOutputStream(new File(dir, filename))) {
+                            copyStream(in, out);
+                        }
+                    }
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "بیک اپ محفوظ ہو گیا (Downloads): " + filename, Toast.LENGTH_LONG).show());
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "Backup error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }).start();
         }
     }
 
