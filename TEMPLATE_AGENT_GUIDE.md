@@ -132,7 +132,25 @@ Remember that the embedded Android PHP 8.3 CLI is compiled with:
 
 ---
 
-## 5. Update `.github/workflows/build.yml`
+## 5. Urdu & RTL Offline Support (For Urdu-Enabled Apps)
+
+If the app supports **Urdu** (or bilingual English/Urdu), **never** load Google Fonts from a CDN — the APK must work 100% offline. Use the bundled local font & RTL assets included in this template:
+
+1. **Bundled Offline Fonts (`assets/vendor/fonts/`):**
+   - `assets/vendor/fonts/fonts.css` + `font_0.woff2` … `font_9.woff2` bundle **Gulzar** (Nastaliq Urdu/Arabic) and **Inter** (Latin/digits) locally.
+   - Always include `<link rel="stylesheet" href="assets/vendor/fonts/fonts.css">` in your `<head>`.
+2. **Urdu RTL Stylesheet (`assets/css/rtl.css`):**
+   - Set `<body dir="rtl">` when Urdu is active and load `assets/css/rtl.css`.
+   - **Nastaliq Line-Height & Clipping Fix:** Nastaliq fonts (`Gulzar`) have tall ascenders/descenders and get clipped if default Bootstrap line-heights or `overflow: hidden` are used. `rtl.css` applies:
+     - `body[dir="rtl"]`: `font-family: 'Gulzar', 'Alvi Nastaleeq', 'UrduNastaliq', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', Tahoma, Arial, sans-serif; line-height: 1.25;`
+     - Proper `line-height` and vertical padding on headings (`1.15`), table headers (`1.45`), table cells (`1.35`), buttons (`1.3`), and form inputs (`1.2`).
+   - **Keep Numeric, Phone, Amount & Date Inputs LTR in Urdu Mode:**
+     - `rtl.css` forces `direction: ltr !important; text-align: left !important; unicode-bidi: plaintext;` on `input[type="number"]`, `tel`, `date`, `time`, `datetime-local`, `input[inputmode="decimal"]`, `input[inputmode="numeric"]`, `.ltr-input`, and `.amount-input` so cursor movement, decimals, and backspace work naturally.
+   - **HTML/UTF-8:** Ensure `<meta charset="UTF-8">` is in `<head>`, PHP files are saved as UTF-8, and SQLite/MySQL strings use UTF-8 (`utf8mb4` on MySQL; SQLite is UTF-8 by default).
+
+---
+
+## 6. Update `.github/workflows/build.yml`
 
 1. Verify `rsync` excludes in the packaging step:
    - Exclude `.git`, `.github`, `android`, `backups`, `database/*.db*`, `*.log`, and any large dev-only folders (`node_modules`, `tests`, etc.).
@@ -141,7 +159,7 @@ Remember that the embedded Android PHP 8.3 CLI is compiled with:
 
 ---
 
-## 6. Verification & Push Procedure
+## 7. Verification & Push Procedure
 
 Before pushing to GitHub:
 1. **PHP Syntax Check:** Run `php -l` on all modified `.php` files to ensure zero syntax errors.
