@@ -103,7 +103,7 @@ $current_page = basename($_SERVER['PHP_SELF']);
             </a>
         </li>
         <li>
-            <a href="accounts.php" class="<?php echo $current_page == 'accounts.php' ? 'active' : ''; ?>">
+            <a href="accounts.php" class="<?php echo in_array($current_page, ['accounts.php', 'account_ledger.php']) ? 'active' : ''; ?>">
                 <i class="bi bi-bank"></i>
                 <span><?php echo __('accounts'); ?></span>
             </a>

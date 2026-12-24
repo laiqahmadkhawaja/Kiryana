@@ -191,7 +191,10 @@ require_once __DIR__ . '/includes/sidebar.php';
         <h4 class="fw-bold mb-1 text-dark"><i class="bi bi-bank text-info me-2"></i> مالیاتی اکاؤنٹس و والٹس (Financial Accounts & Wallets)</h4>
         <div class="text-muted small">دکان کیش، بینک اکاؤنٹس، جاز کیش اور ایزی پیسہ بیلنس مینیج کریں</div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="account_ledger.php" class="btn btn-outline-primary fw-bold shadow-sm">
+            <i class="bi bi-journal-text me-1"></i> اکاؤنٹ لیجر (In/Out)
+        </a>
         <button class="btn btn-primary fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#transferModal">
             <i class="bi bi-arrow-left-right me-1"></i> رقم ٹرانسفر کریں (Transfer Funds)
         </button>
@@ -241,9 +244,14 @@ require_once __DIR__ . '/includes/sidebar.php';
                             <code><?php echo htmlspecialchars($acc['account_number'] ?: '-'); ?></code>
                         </div>
                     </div>
-                    <div class="pt-2 border-top">
-                        <span class="small text-muted d-block">موجودہ بیلنس:</span>
-                        <h4 class="fw-bold text-success mb-0"><?php echo format_currency($acc['current_balance']); ?></h4>
+                    <div class="pt-2 border-top d-flex justify-content-between align-items-end gap-2">
+                        <div>
+                            <span class="small text-muted d-block">موجودہ بیلنس:</span>
+                            <h4 class="fw-bold text-success mb-0"><?php echo format_currency($acc['current_balance']); ?></h4>
+                        </div>
+                        <a href="account_ledger.php?id=<?php echo $acc['id']; ?>" class="btn btn-sm btn-outline-primary fw-bold">
+                            <i class="bi bi-journal-text me-1"></i> لیجر
+                        </a>
                     </div>
                 </div>
             </div>

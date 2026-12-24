@@ -21,3 +21,11 @@ desktop.ini
 *.log
 error_log
 npm-debug.log*
+
+# Android generated build & staging artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+android/app/src/main/jniLibs/
+database/*.db*

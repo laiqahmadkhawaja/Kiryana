@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.KiryanaPOS" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#166534</item>
+        <item name="colorPrimaryDark">#14532d</item>
+        <item name="colorAccent">#166534</item>
+    </style>
+</resources>

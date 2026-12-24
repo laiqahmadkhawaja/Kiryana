@@ -4,31 +4,49 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-$db_host = '127.0.0.1';
-$db_user = 'root';
-$db_pass = '';
-$db_name = 'kiryana_db';
-$db_port = 3306;
+$db_driver = getenv('KIRYANA_DB_DRIVER') ?: (getenv('KIRYANA_SQLITE_PATH') ? 'sqlite' : (extension_loaded('mysqli') ? 'mysql' : 'sqlite'));
 
-// Disable mysqli default exception throwing to handle connection gracefully
-mysqli_report(MYSQLI_REPORT_OFF);
-
-// Direct connection to kiryana_db (lazy create only on first run if missing)
-$conn = new mysqli($db_host, $db_user, $db_pass, $db_name, $db_port);
-if ($conn->connect_errno === 1049) {
-    $setup_conn = new mysqli($db_host, $db_user, $db_pass, '', $db_port);
-    if (!$setup_conn->connect_error) {
-        $setup_conn->query("CREATE DATABASE IF NOT EXISTS `$db_name` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-        $setup_conn->close();
+if ($db_driver === 'sqlite') {
+    require_once __DIR__ . '/sqlite_mysqli.php';
+    $sqlite_path = getenv('KIRYANA_SQLITE_PATH') ?: (__DIR__ . '/../database/kiryana.db');
+    $is_new_sqlite = !file_exists($sqlite_path) || filesize($sqlite_path) === 0;
+    $conn = new SqliteMysqliConn($sqlite_path);
+    if ($conn->connect_error) {
+        die("SQLite Connection Error: " . $conn->connect_error);
     }
+    if ($is_new_sqlite && !defined('KIRYANA_RUNNING_SETUP')) {
+        define('KIRYANA_RUNNING_SETUP', true);
+        ob_start();
+        include __DIR__ . '/../setup.php';
+        ob_end_clean();
+    }
+} else {
+    $db_host = '127.0.0.1';
+    $db_user = 'root';
+    $db_pass = '';
+    $db_name = 'kiryana_db';
+    $db_port = 3306;
+
+    // Disable mysqli default exception throwing to handle connection gracefully
+    mysqli_report(MYSQLI_REPORT_OFF);
+
+    // Direct connection to kiryana_db (lazy create only on first run if missing)
     $conn = new mysqli($db_host, $db_user, $db_pass, $db_name, $db_port);
-}
+    if ($conn->connect_errno === 1049) {
+        $setup_conn = new mysqli($db_host, $db_user, $db_pass, '', $db_port);
+        if (!$setup_conn->connect_error) {
+            $setup_conn->query("CREATE DATABASE IF NOT EXISTS `$db_name` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+            $setup_conn->close();
+        }
+        $conn = new mysqli($db_host, $db_user, $db_pass, $db_name, $db_port);
+    }
 
-if ($conn->connect_error) {
-    die("Database Connection Error: " . $conn->connect_error);
-}
+    if ($conn->connect_error) {
+        die("Database Connection Error: " . $conn->connect_error);
+    }
 
-$conn->set_charset("utf8mb4");
+    $conn->set_charset("utf8mb4");
+}
 
 /**
  * Safe query runner

@@ -1,10 +1,10 @@
 /* assets/css/style.css - Main UI Styles for Kiryana Store System */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;500;600;700&display=swap');
+@import url('../vendor/fonts/fonts.css');
 
 /* Urdu Font Fallback Definition */
 @font-face {
     font-family: 'UrduNastaliq';
-    src: local('Jameel Noori Nastaleeq'), local('Noto Nastaliq Urdu'), local('Urdu Typesetting');
+    src: local('Alvi Nastaleeq'), local('Jameel Noori Nastaleeq'), local('Urdu Typesetting');
     unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF;
 }
 
@@ -19,7 +19,7 @@
     --light-bg: #f8fafc;
     --card-border: #e2e8f0;
     --text-muted: #64748b;
-    --urdu-font: 'UrduNastaliq', 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', Tahoma, sans-serif;
+    --urdu-font: 'Gulzar', 'Alvi Nastaleeq', 'UrduNastaliq', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', Tahoma, sans-serif;
 }
 
 body {
@@ -29,13 +29,21 @@ body {
     margin: 0;
     padding: 0;
     font-size: 0.92rem;
-    line-height: 1.6;
+    line-height: 1.4;
 }
 
-/* Ensure Urdu text in English version uses Noto Nastaliq Urdu (primary) then fallbacks */
-.urdu-text, [lang="ur"], .name-ur, .pos-card-name, .brand-text {
-    font-family: 'Noto Nastaliq Urdu', 'UrduNastaliq', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', Tahoma, sans-serif !important;
-    line-height: 2.2;
+/* Ensure Urdu text in English version uses compact Nastaliq (Gulzar / Alvi Nastaleeq) */
+.urdu-text, [lang="ur"], .name-ur, .pos-card-name {
+    font-family: 'Gulzar', 'Alvi Nastaleeq', 'UrduNastaliq', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', Tahoma, sans-serif !important;
+    line-height: 1.3;
+}
+
+.brand-text {
+    font-family: 'Gulzar', 'Alvi Nastaleeq', 'UrduNastaliq', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', Tahoma, sans-serif !important;
+    line-height: 1.5 !important;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    display: inline-block;
 }
 
 /* Navbar */
