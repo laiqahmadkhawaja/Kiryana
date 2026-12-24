@@ -90,11 +90,13 @@ jobs:
           export ac_cv_func_res_search=no
           export ac_cv_func_dn_expand=no
           export ac_cv_func_dn_skipname=no
+          export ac_cv_func_mblen=no
+          export ac_cv_func_mbrlen=yes
           export ac_cv_have_decl_isfinite=yes
           export ac_cv_have_decl_isnan=yes
           export ac_cv_have_decl_isinf=yes
 
-          CFLAGS="-O2 -fPIE" LDFLAGS="-pie" ./configure \
+          CFLAGS="-O2 -fPIE -Wno-implicit-function-declaration" LDFLAGS="-pie" ./configure \
             --host=aarch64-linux-android \
             --target=aarch64-linux-android \
             --prefix=/system \
@@ -111,6 +113,9 @@ jobs:
             --disable-cgi \
             --disable-phpdbg \
             --without-pear
+
+          # Disable desktop-only DNS resolver & mblen macros unsupported in Android Bionic
+          sed -i -E 's/^#define (HAVE_RES_NSEARCH|HAVE_RES_NDESTROY|HAVE_RES_SEARCH|HAVE_DNS_SEARCH_FUNC|HAVE_FULL_DNS_FUNCS|HAVE_DN_EXPAND|HAVE_DN_SKIPNAME|HAVE_MBLEN)\b.*/\/* #undef \1 *\//' main/php_config.h
 
           make -j$(nproc)
           $STRIP sapi/cli/php
