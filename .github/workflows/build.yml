@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -55,6 +58,9 @@ jobs:
             --exclude='database/*.db*' \
             --exclude='*.log' \
             ./ android/app/src/main/assets/www/
+          echo '{"commit":"'"${GITHUB_SHA}"'"}' > version.json
+          cp version.json android/app/src/main/assets/www/ota_version.json
+          (cd android/app/src/main/assets/www && zip -r "${GITHUB_WORKSPACE}/www-update.zip" .)
 
       - name: Build Debug APK
         working-directory: android
@@ -66,3 +72,15 @@ jobs:
           name: KiryanaPOS-Offline-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish Rolling OTA Release (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest Build (Auto-Update)
+          prerelease: true
+          make_latest: true
+          files: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            www-update.zip
+            version.json

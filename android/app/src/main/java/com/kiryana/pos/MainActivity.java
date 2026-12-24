@@ -26,21 +26,34 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 public class MainActivity extends AppCompatActivity {
 
     private static final int PORT = 18080;
     private static final String BASE_URL = "http://127.0.0.1:" + PORT + "/";
+    private static final String OTA_VERSION_URL = "https://github.com/laiqahmadkhawaja/Kiryana/releases/download/latest/version.json";
+    private static final String OTA_ZIP_URL = "https://github.com/laiqahmadkhawaja/Kiryana/releases/download/latest/www-update.zip";
+
     private WebView webView;
     private LinearLayout loadingLayout;
     private TextView loadingText;
@@ -107,6 +120,12 @@ public class MainActivity extends AppCompatActivity {
         new Thread(this::bootOfflineServer).start();
     }
 
+    private void setStatus(String text) {
+        runOnUiThread(() -> {
+            if (loadingText != null) loadingText.setText(text);
+        });
+    }
+
     private void appendLog(String line) {
         synchronized (phpLog) {
             if (phpLog.length() > 4000) {
@@ -149,6 +168,91 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void checkAndApplyOtaUpdate(File wwwDir) {
+        try {
+            String localCommit = "";
+            File localVerFile = new File(wwwDir, "ota_version.json");
+            if (localVerFile.exists()) {
+                try (FileInputStream fis = new FileInputStream(localVerFile)) {
+                    byte[] data = readAllBytes(fis);
+                    JSONObject obj = new JSONObject(new String(data, StandardCharsets.UTF_8));
+                    localCommit = obj.optString("commit", "");
+                }
+            }
+
+            HttpURLConnection conn = (HttpURLConnection) new URL(OTA_VERSION_URL).openConnection();
+            conn.setConnectTimeout(2500);
+            conn.setReadTimeout(2500);
+            conn.setInstanceFollowRedirects(true);
+            if (conn.getResponseCode() != 200) {
+                conn.disconnect();
+                return;
+            }
+
+            String remoteJson;
+            try (InputStream is = conn.getInputStream()) {
+                remoteJson = new String(readAllBytes(is), StandardCharsets.UTF_8);
+            }
+            conn.disconnect();
+
+            JSONObject remoteObj = new JSONObject(remoteJson);
+            String remoteCommit = remoteObj.optString("commit", "");
+            if (remoteCommit.isEmpty() || remoteCommit.equals(localCommit)) {
+                return;
+            }
+
+            setStatus("نئی اپڈیٹ ڈاؤن لوڈ ہو رہی ہے...\nDownloading Update (" + remoteCommit.substring(0, Math.min(7, remoteCommit.length())) + ")...");
+
+            HttpURLConnection zipConn = (HttpURLConnection) new URL(OTA_ZIP_URL).openConnection();
+            zipConn.setConnectTimeout(5000);
+            zipConn.setReadTimeout(20000);
+            zipConn.setInstanceFollowRedirects(true);
+            if (zipConn.getResponseCode() != 200) {
+                zipConn.disconnect();
+                return;
+            }
+
+            String canonicalDest = wwwDir.getCanonicalPath() + File.separator;
+            try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(zipConn.getInputStream()))) {
+                ZipEntry entry;
+                byte[] buf = new byte[8192];
+                while ((entry = zis.getNextEntry()) != null) {
+                    File outFile = new File(wwwDir, entry.getName());
+                    if (!outFile.getCanonicalPath().startsWith(canonicalDest)) {
+                        continue; // Skip unsafe paths
+                    }
+                    if (entry.isDirectory()) {
+                        outFile.mkdirs();
+                    } else {
+                        File parent = outFile.getParentFile();
+                        if (parent != null && !parent.exists()) parent.mkdirs();
+                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                            int len;
+                            while ((len = zis.read(buf)) > 0) {
+                                fos.write(buf, 0, len);
+                            }
+                        }
+                    }
+                    zis.closeEntry();
+                }
+            }
+            zipConn.disconnect();
+            appendLog("OTA updated to " + remoteCommit);
+        } catch (Exception e) {
+            appendLog("OTA skipped (offline or unavailable): " + e.getMessage());
+        }
+    }
+
+    private byte[] readAllBytes(InputStream is) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int len;
+        while ((len = is.read(buf)) > 0) {
+            baos.write(buf, 0, len);
+        }
+        return baos.toByteArray();
+    }
+
     private void bootOfflineServer() {
         try {
             File wwwDir = new File(getFilesDir(), "www");
@@ -170,6 +274,10 @@ public class MainActivity extends AppCompatActivity {
                 copyAssetFolder(getAssets(), "www", wwwDir);
                 prefs.edit().putLong("extracted_version", currentVersion).apply();
             }
+
+            // Check for OTA code updates from GitHub Release (fast timeout if offline)
+            checkAndApplyOtaUpdate(wwwDir);
+            setStatus("Kiryana POS شروع ہو رہا ہے...\nStarting Offline Server...");
 
             File phpBin = new File(getApplicationInfo().nativeLibraryDir, "libphp_cli.so");
             appendLog("PHP bin: " + phpBin.getAbsolutePath() + " exists=" + phpBin.exists() + " canExec=" + phpBin.canExecute());
