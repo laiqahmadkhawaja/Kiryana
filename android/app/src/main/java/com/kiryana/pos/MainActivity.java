@@ -312,9 +312,10 @@ public class MainActivity extends AppCompatActivity {
             }
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(30000);
-            if (conn.getResponseCode() != 200) {
+            int code = conn.getResponseCode();
+            if (code != 200) {
                 conn.disconnect();
-                runOnUiThread(() -> Toast.makeText(this, "Download failed (" + conn.getResponseCode() + ")", Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> Toast.makeText(this, "Download failed (" + code + ")", Toast.LENGTH_LONG).show());
                 return;
             }
 
