@@ -86,11 +86,35 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // Fresh launch (app was completely closed): clear PHP session cookies & session files so login is required.
+        // If app is merely in Recents, onCreate() does not run again and session continues seamlessly.
+        if (savedInstanceState == null) {
+            CookieManager.getInstance().removeAllCookies(null);
+            CookieManager.getInstance().flush();
+            File[] cacheFiles = getCacheDir().listFiles();
+            if (cacheFiles != null) {
+                for (File f : cacheFiles) {
+                    if (f.getName().startsWith("sess_")) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+            }
+        }
+
         fileChooserLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
                     if (fileUploadCallback != null) {
-                        Uri[] results = WebChromeClient.FileChooserParams.parseResult(result.getResultCode(), result.getData());
+                        Uri[] results = null;
+                        if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                            Uri dataUri = result.getData().getData();
+                            if (dataUri != null) {
+                                results = new Uri[]{dataUri};
+                            } else {
+                                results = WebChromeClient.FileChooserParams.parseResult(result.getResultCode(), result.getData());
+                            }
+                        }
                         fileUploadCallback.onReceiveValue(results);
                         fileUploadCallback = null;
                     }
@@ -149,10 +173,24 @@ public class MainActivity extends AppCompatActivity {
                     fileUploadCallback.onReceiveValue(null);
                 }
                 fileUploadCallback = filePathCallback;
-                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("*/*");
-                fileChooserLauncher.launch(Intent.createChooser(intent, "بیک اپ فائل منتخب کریں"));
+                try {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    fileChooserLauncher.launch(intent);
+                } catch (Exception e) {
+                    try {
+                        Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                        fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                        fallback.setType("*/*");
+                        fileChooserLauncher.launch(fallback);
+                    } catch (Exception ex) {
+                        fileUploadCallback.onReceiveValue(null);
+                        fileUploadCallback = null;
+                        Toast.makeText(MainActivity.this, "Cannot open file picker: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+                        return false;
+                    }
+                }
                 return true;
             }
         });
