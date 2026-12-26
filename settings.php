@@ -99,11 +99,12 @@ require_once __DIR__ . '/includes/sidebar.php';
                 <div class="col-12 mt-4"><h6 class="fw-bold text-primary mb-0"><i class="bi bi-printer me-1"></i> تھرمل پرنٹر اور رسید کی ترتیبات</h6><hr class="my-2"></div>
 
                 <div class="col-12 col-md-4">
-                    <label class="form-label fw-bold small">تھرمل پرنٹر سائز (Receipt Size) *</label>
+                    <label class="form-label fw-bold small">ڈیفالٹ بل / رسید فارمیٹ (Default Bill Format) *</label>
                     <select name="receipt_printer_type" class="form-select fw-semibold">
                         <option value="80mm" <?php echo get_setting('receipt_printer_type') == '80mm' ? 'selected' : ''; ?>>80 mm تھرمل رول (معیاری کاؤنٹر پرنٹر)</option>
                         <option value="58mm" <?php echo get_setting('receipt_printer_type') == '58mm' ? 'selected' : ''; ?>>58 mm تھرمل رول (چھوٹا پورٹیبل پرنٹر)</option>
                         <option value="a4" <?php echo get_setting('receipt_printer_type') == 'a4' ? 'selected' : ''; ?>>A4 فل سائز لیزر / انک جیٹ انوائس</option>
+                        <option value="classic_ur" <?php echo get_setting('receipt_printer_type') == 'classic_ur' ? 'selected' : ''; ?>>اردو سیل انوائس (کلاسک فارمیٹ)</option>
                     </select>
                 </div>
 

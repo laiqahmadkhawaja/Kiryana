@@ -8,7 +8,10 @@ header("Content-Type: text/html; charset=utf-8");
 
 $sale_id = (int)($_GET['id'] ?? 0);
 $auto_print = isset($_GET['auto_print']);
-$format = $_GET['format'] ?? get_setting('receipt_printer_type', '80mm'); // 80mm, 58mm, a4
+$format = $_GET['format'] ?? get_setting('receipt_printer_type', '80mm'); // 80mm, 58mm, a4, classic_ur
+if (!in_array($format, ['80mm', '58mm', 'a4', 'classic_ur'])) {
+    $format = '80mm';
+}
 
 $sale = db_fetch_one("SELECT s.*, u.full_name AS cashier_name, c.name AS cust_name, c.phone AS cust_phone, c.current_balance AS cust_current_balance 
     FROM sales s 
@@ -20,7 +23,14 @@ if (!$sale) {
     die("Invoice not found! بل نہیں ملا۔");
 }
 
-$items = db_fetch_all("SELECT * FROM sale_items WHERE sale_id = $sale_id");
+$items = db_fetch_all("SELECT si.*, p.name_ur AS prod_name_ur, p.name_en AS prod_name_en 
+                       FROM sale_items si 
+                       LEFT JOIN products p ON si.product_id = p.id 
+                       WHERE si.sale_id = $sale_id");
+
+$prev_balance = ($sale['customer_id'] > 0) ? ((float)$sale['cust_current_balance'] - (float)$sale['balance_amount']) : 0.00;
+$net_bill_with_prev = (float)$sale['grand_total'] + $prev_balance;
+$final_net_balance = ($sale['customer_id'] > 0) ? (float)$sale['cust_current_balance'] : (float)$sale['balance_amount'];
 
 $store_name = get_setting('store_name_ur', 'المدینہ کریانہ اسٹور') . '<br><small>' . get_setting('store_name_en', 'Al-Madina Kiryana Store') . '</small>';
 $store_phone = get_setting('phone', '0300-1234567');
@@ -104,6 +114,96 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
             min-height: 297mm;
             padding: 30px;
             font-size: 13px;
+        }
+        /* Classic Urdu Sale Invoice */
+        .width-classic_ur {
+            width: 148mm;
+            max-width: 100%;
+            padding: 18px 20px;
+            font-size: 13px;
+        }
+        .classic-ur-font {
+            font-family: 'Noto Nastaliq Urdu', Arial, sans-serif !important;
+        }
+        .classic-title-box {
+            display: inline-block;
+            padding: 2px 32px 6px;
+            font-size: 20px;
+            margin-bottom: 12px;
+        }
+        .classic-meta {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 10px;
+            font-size: 13px;
+        }
+        .classic-meta td {
+            padding: 2px 4px;
+        }
+        .classic-table {
+            width: 100%;
+            border-collapse: collapse;
+            border: 1.5px solid #000000;
+        }
+        .classic-table th, .classic-table td {
+            border: 1px solid #000000;
+            padding: 5px 8px;
+        }
+        .classic-table thead th {
+            border-bottom: 1.5px solid #000000;
+            text-align: center;
+            font-size: 13.5px;
+        }
+        .classic-total-strip td {
+            background-color: #d1d5db !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            border-top: 1.5px solid #000000;
+            border-bottom: 1.5px solid #000000;
+            font-size: 14px;
+        }
+        .classic-summary-box {
+            border: 1.5px solid #000000;
+            border-top: none;
+            padding: 6px 10px;
+        }
+        .classic-summary-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .classic-summary-table td {
+            padding: 3px 4px;
+        }
+        .classic-red-label {
+            color: #dc2626 !important;
+            font-size: 14px;
+        }
+        .classic-dark-badge {
+            display: inline-block;
+            background-color: #1f2937 !important;
+            color: #ffffff !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            padding: 2px 14px;
+            min-width: 105px;
+            text-align: center;
+            font-size: 13px;
+        }
+        .classic-bill-type {
+            color: #9ca3af !important;
+            font-size: 15px;
+            letter-spacing: 0.5px;
+        }
+        .classic-urdu-notice {
+            font-size: 12.5px;
+            margin-top: 4px;
+        }
+        .classic-amount-underline {
+            border-bottom: 1.5px solid #000000;
+            display: inline-block;
+            min-width: 85px;
+            text-align: left;
+            padding-bottom: 2px;
         }
 
         .text-center { text-align: center; }
@@ -193,6 +293,11 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
                 max-width: 210mm !important;
                 padding: 10mm !important;
             }
+            .width-classic_ur {
+                width: 100% !important;
+                max-width: 148mm !important;
+                padding: 8mm !important;
+            }
             @page {
                 margin: 0;
                 size: auto;
@@ -207,9 +312,121 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
     <a href="?id=<?php echo $sale_id; ?>&format=80mm" class="btn <?php echo $format == '80mm' ? '' : 'btn-outline'; ?>">80mm تھرمل</a>
     <a href="?id=<?php echo $sale_id; ?>&format=58mm" class="btn <?php echo $format == '58mm' ? '' : 'btn-outline'; ?>">58mm تھرمل</a>
     <a href="?id=<?php echo $sale_id; ?>&format=a4" class="btn <?php echo $format == 'a4' ? '' : 'btn-outline'; ?>">A4 انوائس</a>
+    <a href="?id=<?php echo $sale_id; ?>&format=classic_ur" class="btn <?php echo $format == 'classic_ur' ? '' : 'btn-outline'; ?>">اردو کلاسک انوائس</a>
     <button onclick="window.close()" class="btn btn-outline">بند کریں (Close)</button>
 </div>
 
+<?php if ($format === 'classic_ur'): ?>
+    <?php
+        $total_qty = 0;
+        foreach ($items as $it) {
+            $total_qty += (float)$it['quantity'];
+        }
+        $bill_type_label = ($sale['sale_type'] === 'cash' && (float)$sale['balance_amount'] <= 0) ? 'CASH Bill' : 'CREDIT Bill';
+    ?>
+    <div class="receipt-container width-classic_ur" id="receiptArea">
+        <div class="text-center">
+            <div class="classic-title-box classic-ur-font">سیل انوائس</div>
+            <div style="font-size: 12px; margin-bottom: 6px;">
+                <?php echo htmlspecialchars(get_setting('store_name_ur', 'المدینہ کریانہ اسٹور')); ?> | فون: <?php echo htmlspecialchars($store_phone); ?>
+            </div>
+        </div>
+
+        <table class="classic-meta">
+            <tr>
+                <td class="text-start" style="width: 65%;">
+                    <span class="classic-ur-font">انوائس نمبر:</span>
+                    &nbsp; <?php echo htmlspecialchars($sale['invoice_no']); ?>
+                </td>
+                <td class="text-end" style="width: 35%;">
+                    <span class="classic-ur-font">تاریخ:</span>
+                    &nbsp; <?php echo date('d-m-Y', strtotime($sale['created_at'])); ?>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" class="text-start">
+                    <span class="classic-ur-font">نام :</span>
+                    &nbsp; <?php echo htmlspecialchars($sale['cust_name'] ?: ($sale['customer_name'] ?? 'واک ان کسٹمر')); ?>
+                </td>
+            </tr>
+        </table>
+
+        <table class="classic-table">
+            <thead>
+                <tr>
+                    <th style="width: 52%;" class="classic-ur-font">آئٹم نام</th>
+                    <th style="width: 14%;" class="classic-ur-font">یونٹ</th>
+                    <th style="width: 14%;" class="classic-ur-font">تعداد</th>
+                    <th style="width: 20%;" class="classic-ur-font">رقم</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($items as $it):
+                    $urdu_name = !empty($it['prod_name_ur']) ? $it['prod_name_ur'] : $it['product_name'];
+                    $qty_val = (float)$it['quantity'];
+                    $qty_fmt = (floor($qty_val) == $qty_val) ? number_format($qty_val, 0) : rtrim(rtrim(number_format($qty_val, 3), '0'), '.');
+                ?>
+                <tr>
+                    <td class="text-start classic-ur-font"><?php echo htmlspecialchars($urdu_name); ?></td>
+                    <td class="text-center"><?php echo htmlspecialchars($it['unit_name'] ?: 'PCS'); ?></td>
+                    <td class="text-center"><?php echo $qty_fmt; ?></td>
+                    <td class="text-end"><?php echo number_format($it['subtotal'], 0); ?></td>
+                </tr>
+                <?php endforeach; ?>
+                <tr class="classic-total-strip">
+                    <td colspan="2" class="text-start classic-ur-font">کل میزان</td>
+                    <td class="text-center"><?php echo (floor($total_qty) == $total_qty) ? number_format($total_qty, 0) : rtrim(rtrim(number_format($total_qty, 3), '0'), '.'); ?></td>
+                    <td class="text-end"><?php echo number_format($sale['grand_total'], 0); ?></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="classic-summary-box">
+            <table class="classic-summary-table">
+                <?php if ($sale['discount_amount'] > 0): ?>
+                <tr>
+                    <td style="width: 55%;"></td>
+                    <td class="text-center" style="width: 25%;">رعایت:</td>
+                    <td class="text-end" style="width: 20%;">- <?php echo number_format($sale['discount_amount'], 0); ?></td>
+                </tr>
+                <?php endif; ?>
+                <tr>
+                    <td style="width: 55%;"></td>
+                    <td class="text-center" style="width: 25%;"><span class="classic-red-label classic-ur-font">نیٹ بل:</span></td>
+                    <td class="text-end" style="width: 20%;"><?php echo number_format($sale['grand_total'], 0); ?></td>
+                </tr>
+                <tr>
+                    <td></td>
+                    <td class="text-center"><span class="classic-dark-badge classic-ur-font">سابقہ بیلنس:</span></td>
+                    <td class="text-end"><?php echo number_format($prev_balance, 0); ?></td>
+                </tr>
+            </table>
+        </div>
+
+        <table class="classic-summary-table" style="margin-top: 6px;">
+            <tr>
+                <td class="text-start" style="width: 55%; vertical-align: top;">
+                    <div class="classic-bill-type"><?php echo $bill_type_label; ?></div>
+                    <div class="classic-urdu-notice classic-ur-font">اپنا مال موقع پر چیک کر لیں، بعد میں ہم ذمہ دار نہ ہوں گے</div>
+                </td>
+                <td class="text-center" style="width: 25%; vertical-align: top;"></td>
+                <td class="text-end" style="width: 20%; vertical-align: top; font-size: 14px;">
+                    <?php echo number_format($net_bill_with_prev, 0); ?>
+                </td>
+            </tr>
+            <tr>
+                <td></td>
+                <td class="text-center"><span class="classic-ur-font">کیش موصول:</span></td>
+                <td class="text-end"><span class="classic-amount-underline"><?php echo number_format($sale['paid_amount'], 0); ?></span></td>
+            </tr>
+            <tr>
+                <td></td>
+                <td class="text-center"><span class="classic-dark-badge classic-ur-font">نیٹ بیلنس:</span></td>
+                <td class="text-end"><?php echo number_format($final_net_balance, 0); ?></td>
+            </tr>
+        </table>
+    </div>
+<?php else: ?>
 <div class="receipt-container width-<?php echo $format; ?>" id="receiptArea">
     <!-- Header -->
     <div class="header">
@@ -305,6 +522,7 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
         <p style="font-size: 0.8em; margin-top: 4px;">Software by Kiryana Store Management System</p>
     </div>
 </div>
+<?php endif; ?>
 
 <?php if ($auto_print): ?>
 <script>
