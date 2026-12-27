@@ -22,25 +22,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     if (empty($name)) {
         $err = "Customer name is required! گاہک کا نام لازمی ہے۔";
     } else {
-        $n_esc = db_escape($name);
-        $p_esc = db_escape($phone);
-        $a_esc = db_escape($address);
-
-        if ($cust_id > 0) {
-            $sql = "UPDATE customers SET name = '$n_esc', phone = '$p_esc', address = '$a_esc', 
-                    customer_type = '$customer_type', credit_limit = $credit_limit WHERE id = $cust_id";
-            db_query($sql);
-            $msg = "Customer updated successfully! گاہک کی معلومات تبدیل ہو گئیں۔";
+        $dup_cust = null;
+        if ($phone !== '') {
+            $norm_phone = db_escape(preg_replace('/[\s\-]+/', '', $phone));
+            $dup_cust = db_fetch_one("SELECT id, name FROM customers WHERE REPLACE(REPLACE(TRIM(phone), '-', ''), ' ', '') = '$norm_phone' AND id != $cust_id LIMIT 1");
+        }
+        if ($dup_cust) {
+            $err = "یہ موبائل نمبر پہلے سے گاہک (" . htmlspecialchars($dup_cust['name']) . ") کے نام پر موجود ہے! ایک ہی نمبر سے دو گاہک شامل نہیں ہو سکتے۔";
         } else {
-            $sql = "INSERT INTO customers (name, phone, address, customer_type, opening_balance, current_balance, credit_limit, status) 
-                    VALUES ('$n_esc', '$p_esc', '$a_esc', '$customer_type', $opening_balance, $opening_balance, $credit_limit, 'active')";
-            if (db_query($sql)) {
-                $new_id = $conn->insert_id;
-                if ($opening_balance > 0) {
-                    db_query("INSERT INTO customer_ledger (customer_id, transaction_type, reference_no, debit, credit, balance_after, notes) 
-                              VALUES ($new_id, 'opening', 'OPENING-BAL', $opening_balance, 0.00, $opening_balance, 'ابتدائی ادھار کھاتہ')");
+            $n_esc = db_escape($name);
+            $p_esc = db_escape($phone);
+            $a_esc = db_escape($address);
+
+            if ($cust_id > 0) {
+                $sql = "UPDATE customers SET name = '$n_esc', phone = '$p_esc', address = '$a_esc', 
+                        customer_type = '$customer_type', credit_limit = $credit_limit WHERE id = $cust_id";
+                db_query($sql);
+                $msg = "Customer updated successfully! گاہک کی معلومات تبدیل ہو گئیں۔";
+            } else {
+                $sql = "INSERT INTO customers (name, phone, address, customer_type, opening_balance, current_balance, credit_limit, status) 
+                        VALUES ('$n_esc', '$p_esc', '$a_esc', '$customer_type', $opening_balance, $opening_balance, $credit_limit, 'active')";
+                if (db_query($sql)) {
+                    $new_id = $conn->insert_id;
+                    if ($opening_balance > 0) {
+                        db_query("INSERT INTO customer_ledger (customer_id, transaction_type, reference_no, debit, credit, balance_after, notes) 
+                                  VALUES ($new_id, 'opening', 'OPENING-BAL', $opening_balance, 0.00, $opening_balance, 'ابتدائی ادھار کھاتہ')");
+                    }
+                    $msg = "New customer account opened! نیا گاہک کھاتہ بن گیا۔";
                 }
-                $msg = "New customer account opened! نیا گاہک کھاتہ بن گیا۔";
             }
         }
     }

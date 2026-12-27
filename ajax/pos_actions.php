@@ -322,6 +322,18 @@ if ($action === 'quick_add_customer') {
         exit;
     }
 
+    if ($phone !== '') {
+        $norm_phone = db_escape(preg_replace('/[\s\-]+/', '', $phone));
+        $dup_cust = db_fetch_one("SELECT id, name FROM customers WHERE REPLACE(REPLACE(TRIM(phone), '-', ''), ' ', '') = '$norm_phone' LIMIT 1");
+        if ($dup_cust) {
+            echo json_encode([
+                'success' => false,
+                'message' => "یہ موبائل نمبر پہلے سے گاہک ({$dup_cust['name']}) کے نام پر موجود ہے!"
+            ]);
+            exit;
+        }
+    }
+
     $n_esc = db_escape($name);
     $p_esc = db_escape($phone);
     $a_esc = db_escape($address);

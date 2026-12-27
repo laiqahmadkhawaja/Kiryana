@@ -22,26 +22,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     if (empty($name)) {
         $err = "Supplier name is required! سپلائر کا نام لازمی ہے۔";
     } else {
-        $n_esc = db_escape($name);
-        $c_esc = db_escape($company_name);
-        $p_esc = db_escape($phone);
-        $a_esc = db_escape($address);
-
-        if ($supp_id > 0) {
-            $sql = "UPDATE suppliers SET name = '$n_esc', company_name = '$c_esc', phone = '$p_esc', 
-                    address = '$a_esc', credit_limit = $credit_limit WHERE id = $supp_id";
-            db_query($sql);
-            $msg = "Supplier updated! سپلائر کی معلومات تبدیل ہو گئیں۔";
+        $dup_supp = null;
+        if ($phone !== '') {
+            $norm_phone = db_escape(preg_replace('/[\s\-]+/', '', $phone));
+            $dup_supp = db_fetch_one("SELECT id, name FROM suppliers WHERE REPLACE(REPLACE(TRIM(phone), '-', ''), ' ', '') = '$norm_phone' AND id != $supp_id LIMIT 1");
+        }
+        if ($dup_supp) {
+            $err = "یہ موبائل نمبر پہلے سے سپلائر (" . htmlspecialchars($dup_supp['name']) . ") کے نام پر موجود ہے! ایک ہی نمبر سے دو سپلائر شامل نہیں ہو سکتے۔";
         } else {
-            $sql = "INSERT INTO suppliers (name, company_name, phone, address, opening_balance, current_balance, credit_limit, status) 
-                    VALUES ('$n_esc', '$c_esc', '$p_esc', '$a_esc', $opening_balance, $opening_balance, $credit_limit, 'active')";
-            if (db_query($sql)) {
-                $new_id = $conn->insert_id;
-                if ($opening_balance > 0) {
-                    db_query("INSERT INTO supplier_ledger (supplier_id, transaction_type, reference_no, credit, balance_after, notes) 
-                              VALUES ($new_id, 'opening', 'OPENING-BAL', $opening_balance, $opening_balance, 'ابتدائی بقایا کھاتہ')");
+            $n_esc = db_escape($name);
+            $c_esc = db_escape($company_name);
+            $p_esc = db_escape($phone);
+            $a_esc = db_escape($address);
+
+            if ($supp_id > 0) {
+                $sql = "UPDATE suppliers SET name = '$n_esc', company_name = '$c_esc', phone = '$p_esc', 
+                        address = '$a_esc', credit_limit = $credit_limit WHERE id = $supp_id";
+                db_query($sql);
+                $msg = "Supplier updated! سپلائر کی معلومات تبدیل ہو گئیں۔";
+            } else {
+                $sql = "INSERT INTO suppliers (name, company_name, phone, address, opening_balance, current_balance, credit_limit, status) 
+                        VALUES ('$n_esc', '$c_esc', '$p_esc', '$a_esc', $opening_balance, $opening_balance, $credit_limit, 'active')";
+                if (db_query($sql)) {
+                    $new_id = $conn->insert_id;
+                    if ($opening_balance > 0) {
+                        db_query("INSERT INTO supplier_ledger (supplier_id, transaction_type, reference_no, credit, balance_after, notes) 
+                                  VALUES ($new_id, 'opening', 'OPENING-BAL', $opening_balance, $opening_balance, 'ابتدائی بقایا کھاتہ')");
+                    }
+                    $msg = "New supplier registered! نیا سپلائر شامل ہو گیا۔";
                 }
-                $msg = "New supplier registered! نیا سپلائر شامل ہو گیا۔";
             }
         }
     }
