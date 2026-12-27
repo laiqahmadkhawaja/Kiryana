@@ -199,6 +199,9 @@ require_once __DIR__ . '/includes/sidebar.php';
         <h4 class="fw-bold mb-1 text-dark">
             <i class="bi bi-journal-check text-success me-2"></i> 
             گاہک کھاتہ لیجر (Customer Ledger): <?php echo htmlspecialchars($customer['name']); ?>
+            <?php if (!empty($customer['is_dead'])): ?>
+                <span class="badge bg-dark ms-1">مردہ کھاتہ (Dead)</span>
+            <?php endif; ?>
         </h4>
         <div class="text-muted small">
             فون: <strong><?php echo htmlspecialchars($customer['phone'] ?: '-'); ?></strong> | 

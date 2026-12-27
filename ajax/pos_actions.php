@@ -74,7 +74,7 @@ if ($action === 'search_products') {
 // 2. Search Customers
 if ($action === 'search_customers') {
     $q = trim($_GET['q'] ?? '');
-    $where = "WHERE status = 'active'";
+    $where = "WHERE status = 'active' AND is_dead = 0";
     if (!empty($q)) {
         $q_esc = db_escape($q);
         $where .= " AND (name LIKE '%$q_esc%' OR phone LIKE '%$q_esc%')";

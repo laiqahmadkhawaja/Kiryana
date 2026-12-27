@@ -100,11 +100,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
+// Toggle Dead / Bad Debt Account
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'toggle_dead') {
+    verify_csrf();
+    $cid = (int)($_POST['customer_id'] ?? 0);
+    $new_dead = (int)($_POST['is_dead'] ?? 0) === 1 ? 1 : 0;
+    if ($cid > 0) {
+        $conn->query("UPDATE customers SET is_dead = $new_dead WHERE id = $cid");
+        log_audit($new_dead ? "Mark Dead Account" : "Restore Active Account", "customers", $cid, "is_dead = $new_dead");
+        $msg = $new_dead
+            ? "گاہک کو مردہ کھاتہ (Dead Account) میں منتقل کر دیا گیا۔"
+            : "گاہک کا کھاتہ دوبارہ فعال (Active) کر دیا گیا۔";
+    }
+}
+
 // Search
 $q = trim($_GET['q'] ?? '');
 $filter_balance = $_GET['filter_balance'] ?? '';
 
 $where = "WHERE status = 'active'";
+if ($filter_balance === 'dead') {
+    $where .= " AND is_dead = 1";
+} else {
+    $where .= " AND is_dead = 0";
+}
 if (!empty($q)) {
     $q_esc = db_escape($q);
     $where .= " AND (name LIKE '%$q_esc%' OR phone LIKE '%$q_esc%' OR address LIKE '%$q_esc%')";
@@ -119,8 +138,9 @@ $customers = db_fetch_all("SELECT c.*,
                           $where 
                           ORDER BY c.current_balance DESC");
 
-// Total outstanding
-$tot_outstanding = db_fetch_one("SELECT COALESCE(SUM(current_balance), 0) AS total FROM customers WHERE status = 'active'");
+// Total outstanding (Active vs Dead)
+$tot_outstanding = db_fetch_one("SELECT COALESCE(SUM(current_balance), 0) AS total FROM customers WHERE status = 'active' AND is_dead = 0");
+$tot_dead = db_fetch_one("SELECT COALESCE(SUM(current_balance), 0) AS total, COUNT(*) AS cnt FROM customers WHERE status = 'active' AND is_dead = 1");
 $accounts = db_fetch_all("SELECT * FROM accounts WHERE status = 'active' ORDER BY account_type ASC");
 
 require_once __DIR__ . '/includes/header.php';
@@ -146,15 +166,28 @@ require_once __DIR__ . '/includes/sidebar.php';
 <?php if ($err): ?><div class="alert alert-danger py-2 alert-dismissible fade show"><?php echo $err; ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div><?php endif; ?>
 
 <!-- Total Receivables Card -->
-<div class="card border-0 bg-warning-subtle text-warning-emphasis shadow-sm mb-3">
+<div class="card border-0 <?php echo $filter_balance === 'dead' ? 'bg-dark-subtle text-dark' : 'bg-warning-subtle text-warning-emphasis'; ?> shadow-sm mb-3">
     <div class="card-body p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
-            <span class="fw-semibold">گاہکوں سے کل وصول طلب ادھار کھاتہ (Total Outstanding Balances):</span>
-            <h3 class="fw-bold mb-0 text-danger"><?php echo format_currency($tot_outstanding['total']); ?></h3>
+            <?php if ($filter_balance === 'dead'): ?>
+                <span class="fw-semibold">مردہ / ناقابلِ وصول کھاتہ (Dead Accounts — <?php echo (int)($tot_dead['cnt'] ?? 0); ?>):</span>
+                <h3 class="fw-bold mb-0 text-dark"><?php echo format_currency($tot_dead['total'] ?? 0); ?></h3>
+            <?php else: ?>
+                <span class="fw-semibold">گاہکوں سے کل وصول طلب ادھار کھاتہ (Active Receivables):</span>
+                <h3 class="fw-bold mb-0 text-danger"><?php echo format_currency($tot_outstanding['total']); ?></h3>
+                <?php if ((int)($tot_dead['cnt'] ?? 0) > 0): ?>
+                    <div class="small text-muted mt-1">
+                        مردہ کھاتہ (Dead Accounts): <strong><?php echo (int)$tot_dead['cnt']; ?></strong> (<?php echo format_currency($tot_dead['total']); ?>)
+                    </div>
+                <?php endif; ?>
+            <?php endif; ?>
         </div>
-        <div class="d-flex gap-2">
-            <a href="customers.php?filter_balance=due<?php echo !empty($q) ? '&q=' . urlencode($q) : ''; ?>" class="btn btn-sm btn-outline-danger fw-bold">صرف بقایا والے گاہک</a>
-            <a href="customers.php" class="btn btn-sm btn-outline-secondary">تمام گاہک</a>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="customers.php" class="btn btn-sm <?php echo $filter_balance === '' ? 'btn-secondary fw-bold' : 'btn-outline-secondary'; ?>">تمام فعال گاہک</a>
+            <a href="customers.php?filter_balance=due<?php echo !empty($q) ? '&q=' . urlencode($q) : ''; ?>" class="btn btn-sm <?php echo $filter_balance === 'due' ? 'btn-danger fw-bold' : 'btn-outline-danger fw-bold'; ?>">صرف بقایا والے گاہک</a>
+            <a href="customers.php?filter_balance=dead<?php echo !empty($q) ? '&q=' . urlencode($q) : ''; ?>" class="btn btn-sm <?php echo $filter_balance === 'dead' ? 'btn-dark fw-bold' : 'btn-outline-dark'; ?>">
+                <i class="bi bi-archive me-1"></i> مردہ کھاتہ (<?php echo (int)($tot_dead['cnt'] ?? 0); ?>)
+            </a>
         </div>
     </div>
 </div>
@@ -163,8 +196,8 @@ require_once __DIR__ . '/includes/sidebar.php';
 <div class="card border-0 shadow-sm rounded-3 mb-3">
     <div class="card-body p-2 p-md-3">
         <form method="GET" action="customers.php" class="row g-2 align-items-center">
-            <?php if ($filter_balance === 'due'): ?>
-                <input type="hidden" name="filter_balance" value="due">
+            <?php if ($filter_balance === 'due' || $filter_balance === 'dead'): ?>
+                <input type="hidden" name="filter_balance" value="<?php echo htmlspecialchars($filter_balance); ?>">
             <?php endif; ?>
             <div class="col">
                 <div class="input-group">
@@ -246,6 +279,15 @@ require_once __DIR__ . '/includes/sidebar.php';
                                         <button class="btn btn-outline-primary" onclick="openEditCustomerModal(<?php echo htmlspecialchars(json_encode($c)); ?>)" title="ترمیم">
                                             <i class="bi bi-pencil"></i>
                                         </button>
+                                        <form method="POST" action="customers.php<?php echo $filter_balance ? '?filter_balance=' . urlencode($filter_balance) : ''; ?>" class="d-inline" onsubmit="return confirm('<?php echo !empty($c['is_dead']) ? 'کیا آپ اس گاہک کو دوبارہ فعال (Active) کرنا چاہتے ہیں؟' : 'کیا آپ اس گاہک کو مردہ کھاتہ (Dead Account) میں منتقل کرنا چاہتے ہیں؟'; ?>');">
+                                            <?php echo csrf_field(); ?>
+                                            <input type="hidden" name="action" value="toggle_dead">
+                                            <input type="hidden" name="customer_id" value="<?php echo $c['id']; ?>">
+                                            <input type="hidden" name="is_dead" value="<?php echo !empty($c['is_dead']) ? '0' : '1'; ?>">
+                                            <button type="submit" class="btn <?php echo !empty($c['is_dead']) ? 'btn-outline-success' : 'btn-outline-dark'; ?>" title="<?php echo !empty($c['is_dead']) ? 'فعال کریں (Restore)' : 'مردہ کھاتہ (Mark Dead)'; ?>">
+                                                <i class="bi <?php echo !empty($c['is_dead']) ? 'bi-arrow-counterclockwise' : 'bi-archive'; ?>"></i>
+                                            </button>
+                                        </form>
                                     </div>
                                 </td>
                             </tr>
