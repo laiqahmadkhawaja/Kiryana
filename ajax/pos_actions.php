@@ -173,18 +173,19 @@ if ($action === 'save_sale') {
             $cost = (float)($item['cost_price'] ?? 0);
             $item_discount = (float)($item['discount'] ?? 0);
             $item_subtotal = (float)$item['subtotal'];
-            $conv_factor = (float)($item['conversion_factor'] ?? 1);
-            if ($conv_factor <= 0) $conv_factor = 1;
 
-            // Enforce minimum sale price from database
-            $prod_check = db_fetch_one("SELECT min_sale_price, name_en, name_ur FROM products WHERE id = $product_id");
+            // Enforce minimum sale price and verify purchase_price from database
+            $prod_check = db_fetch_one("SELECT min_sale_price, purchase_price, name_en, name_ur FROM products WHERE id = $product_id");
             if ($prod_check && (float)$prod_check['min_sale_price'] > 0 && $price < (float)$prod_check['min_sale_price']) {
                 $pname_disp = $prod_check['name_ur'] ?: $prod_check['name_en'];
                 throw new Exception("کم از کم ریٹ (" . format_currency($prod_check['min_sale_price']) . ") سے کم پر فروخت ممکن نہیں: $pname_disp");
             }
+            if ($cost <= 0 && $prod_check) {
+                $cost = (float)$prod_check['purchase_price'];
+            }
 
-            // Base unit quantity deduction from inventory
-            $stock_deduct_qty = $qty * $conv_factor;
+            // Deduct quantity in product's own unit (matches product_form & purchase_create)
+            $stock_deduct_qty = $qty;
 
             // Insert sale item
             $sql_item = "INSERT INTO sale_items (sale_id, product_id, product_name, unit_name, quantity, unit_price, cost_price, discount, subtotal) 

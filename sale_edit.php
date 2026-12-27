@@ -162,20 +162,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // 6. Insert new items & deduct stock
                     foreach ($clean_items as $ci) {
                         $pid = $ci['product_id'];
-                        $p_info = db_fetch_one("SELECT p.name_ur, p.name_en, p.purchase_price, p.conversion_factor, u.symbol AS unit_symbol
+                        $p_info = db_fetch_one("SELECT p.name_ur, p.name_en, p.purchase_price, u.symbol AS unit_symbol
                                                 FROM products p LEFT JOIN units u ON p.unit_id = u.id WHERE p.id = $pid");
                         if (!$p_info) continue;
 
                         $pname = db_escape($p_info['name_ur'] ?: $p_info['name_en']);
                         $uname = db_escape($p_info['unit_symbol'] ?? '');
                         $cost = (float)$p_info['purchase_price'];
-                        $conv = (float)($p_info['conversion_factor'] ?? 1);
-                        if ($conv <= 0) $conv = 1;
-                        $deduct_qty = $ci['qty'] * $conv;
+                        $deduct_qty = $ci['qty'];
 
-                        $conn->query("INSERT INTO sale_items (sale_id, product_id, product_name, unit_name, quantity, unit_price, cost_price, discount, subtotal) 
-                                      VALUES ($sale_id, $pid, '$pname', '$uname', {$ci['qty']}, {$ci['unit_price']}, $cost, {$ci['discount']}, {$ci['subtotal']})");
-                        $conn->query("UPDATE products SET current_stock = current_stock - $deduct_qty WHERE id = $pid");
+                        if (!$conn->query("INSERT INTO sale_items (sale_id, product_id, product_name, unit_name, quantity, unit_price, cost_price, discount, subtotal) 
+                                           VALUES ($sale_id, $pid, '$pname', '$uname', {$ci['qty']}, {$ci['unit_price']}, $cost, {$ci['discount']}, {$ci['subtotal']})")) {
+                            throw new Exception("Error saving sale item: " . $conn->error);
+                        }
+                        if (!$conn->query("UPDATE products SET current_stock = current_stock - $deduct_qty WHERE id = $pid")) {
+                            throw new Exception("Error updating stock: " . $conn->error);
+                        }
 
                         $stk_after_row = db_fetch_one("SELECT current_stock FROM products WHERE id = $pid");
                         $new_stock = $stk_after_row ? (float)$stk_after_row['current_stock'] : 0;

@@ -159,10 +159,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
                     $conn->query("INSERT INTO sales_return_items (return_id, product_id, quantity, unit_price, cost_price, subtotal) 
                                   VALUES ($ret_id, $pid, $rqty, $rprice, $rcost, $rsub)");
 
-                    $p_meta = db_fetch_one("SELECT conversion_factor FROM products WHERE id = $pid");
-                    $conv = $p_meta ? (float)($p_meta['conversion_factor'] ?? 1) : 1;
-                    if ($conv <= 0) $conv = 1;
-                    $restock_qty = $rqty * $conv;
+                    $restock_qty = $rqty;
 
                     $conn->query("UPDATE products SET current_stock = current_stock + $restock_qty WHERE id = $pid");
 
@@ -205,15 +202,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
 
                     foreach ($items_to_replace as $ri) {
                         $pid = $ri['product_id'];
-                        $p_info = db_fetch_one("SELECT p.name_ur, p.name_en, p.purchase_price, p.conversion_factor, u.symbol AS unit_symbol
+                        $p_info = db_fetch_one("SELECT p.name_ur, p.name_en, p.purchase_price, u.symbol AS unit_symbol
                                                 FROM products p LEFT JOIN units u ON p.unit_id = u.id WHERE p.id = $pid");
                         if (!$p_info) continue;
                         $pname = db_escape($p_info['name_ur'] ?: $p_info['name_en']);
                         $uname = db_escape($p_info['unit_symbol'] ?? '');
                         $cost = (float)$p_info['purchase_price'];
-                        $conv = (float)($p_info['conversion_factor'] ?? 1);
-                        if ($conv <= 0) $conv = 1;
-                        $deduct_qty = $ri['qty'] * $conv;
+                        $deduct_qty = $ri['qty'];
 
                         $conn->query("INSERT INTO sale_items (sale_id, product_id, product_name, unit_name, quantity, unit_price, cost_price, discount, subtotal) 
                                       VALUES ($exc_sale_id, $pid, '$pname', '$uname', {$ri['qty']}, {$ri['unit_price']}, $cost, 0.00, {$ri['subtotal']})");
