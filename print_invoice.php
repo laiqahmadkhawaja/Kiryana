@@ -223,7 +223,18 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
             line-height: 1.25;
             margin-bottom: 2px;
         }
-        .meta-table, .items-table, .total-table {
+        .meta-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 5px;
+            font-size: 0.8em;
+            line-height: 1.25;
+        }
+        .meta-table td {
+            padding: 1px 0;
+            vertical-align: top;
+        }
+        .items-table, .total-table {
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 6px;
@@ -241,11 +252,22 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
         }
         .total-table td {
             padding: 2px 0;
+            vertical-align: middle;
+        }
+        .total-table td.total-label {
+            font-size: 0.9em;
+            padding-left: 4px;
+        }
+        .total-table td.total-val {
+            white-space: nowrap;
+            text-align: left;
+            direction: ltr;
+            unicode-bidi: isolate;
         }
         .grand-row {
             border-top: 2px dashed #000000;
             border-bottom: 2px dashed #000000;
-            font-size: 1.2em;
+            font-size: 1.12em;
         }
         .grand-row td {
             padding: 4px 0;
@@ -439,11 +461,11 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
         <div>فون: <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo htmlspecialchars($store_phone); ?></span></div>
     </div>
 
-    <!-- Invoice Meta -->
+    <!-- Invoice Meta (Compact) -->
     <table class="meta-table">
         <tr>
-            <td class="text-start">بل نمبر: <strong dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo $sale['invoice_no']; ?></strong></td>
-            <td class="text-end"><span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo date('d-m-Y h:i A', strtotime($sale['created_at'])); ?></span></td>
+            <td class="text-start">بل: <strong dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo $sale['invoice_no']; ?></strong></td>
+            <td class="text-end" style="white-space: nowrap;"><span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo date('d-m-y h:i A', strtotime($sale['created_at'])); ?></span></td>
         </tr>
         <tr>
             <td class="text-start">گاہک: <strong><?php echo htmlspecialchars($sale['cust_name'] ?: ($sale['customer_name'] ?? 'عام خریدار')); ?></strong></td>
@@ -456,31 +478,30 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
         <?php endif; ?>
     </table>
 
-    <!-- Items Table (2-Row Per Item Layout) -->
+    <!-- Items Table (Row 1: Item Name + Qty | Row 2: Rate + Total) -->
     <table class="items-table">
         <thead>
             <tr>
-                <th class="text-start" style="width: 36%;">تعداد / آئٹم</th>
-                <th class="text-center" style="width: 30%;">ریٹ</th>
-                <th class="text-end" style="width: 34%;">رقم</th>
+                <th class="text-start" style="width: 68%;">آئٹم / ریٹ</th>
+                <th class="text-end" style="width: 32%;">تعداد / رقم</th>
             </tr>
         </thead>
         <tbody>
             <?php foreach ($items as $idx => $it): ?>
                 <tr>
-                    <td colspan="3" style="padding: 4px 1px 1px; font-size: 1.05em;">
-                        <div class="fw-bold"><?php echo ($idx + 1) . '. ' . htmlspecialchars($it['product_name']); ?></div>
+                    <td class="text-start fw-bold" style="padding: 4px 1px 1px; font-size: 1.02em;">
+                        <?php echo ($idx + 1) . '. ' . htmlspecialchars($it['product_name']); ?>
+                    </td>
+                    <td class="text-end fw-bold" style="padding: 4px 1px 1px; white-space: nowrap;">
+                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo number_format($it['quantity'], 2); ?> <?php echo htmlspecialchars($it['unit_name']); ?></span>
                     </td>
                 </tr>
                 <tr style="border-bottom: 1px dashed #000000;">
-                    <td class="text-start" style="padding: 1px 1px 4px;">
-                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo number_format($it['quantity'], 2); ?> <?php echo htmlspecialchars($it['unit_name']); ?></span>
+                    <td class="text-start" style="padding: 1px 1px 4px; font-size: 0.9em;">
+                        ریٹ: <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo number_format($it['unit_price'], 2); ?></span>
                     </td>
-                    <td class="text-center" style="padding: 1px 1px 4px;">
-                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo number_format($it['unit_price'], 2); ?></span>
-                    </td>
-                    <td class="text-end fw-bold" style="padding: 1px 1px 4px;">
-                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo number_format($it['subtotal'], 2); ?></span>
+                    <td class="text-end fw-bold" style="padding: 1px 1px 4px; white-space: nowrap;">
+                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;">Rs. <?php echo number_format($it['subtotal'], 2); ?></span>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -490,38 +511,38 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
     <!-- Totals Table -->
     <table class="total-table">
         <tr>
-            <td>میزان (Subtotal):</td>
-            <td class="text-end">Rs. <?php echo number_format($sale['subtotal'], 2); ?></td>
+            <td class="total-label">میزان (Subtotal):</td>
+            <td class="total-val">Rs. <?php echo number_format($sale['subtotal'], 2); ?></td>
         </tr>
         <?php if ($sale['discount_amount'] > 0): ?>
         <tr>
-            <td>رعایت (Discount):</td>
-            <td class="text-end">- Rs. <?php echo number_format($sale['discount_amount'], 2); ?></td>
+            <td class="total-label">رعایت (Discount):</td>
+            <td class="total-val">- Rs. <?php echo number_format($sale['discount_amount'], 2); ?></td>
         </tr>
         <?php endif; ?>
         <tr class="grand-row">
-            <td><strong>کل رقم (Grand Total):</strong></td>
-            <td class="text-end"><strong>Rs. <?php echo number_format($sale['grand_total'], 2); ?></strong></td>
+            <td class="total-label"><strong>کل رقم (Total):</strong></td>
+            <td class="total-val"><strong>Rs. <?php echo number_format($sale['grand_total'], 2); ?></strong></td>
         </tr>
         <tr>
-            <td>وصول شدہ (Paid Cash):</td>
-            <td class="text-end">Rs. <?php echo number_format($sale['paid_amount'], 2); ?></td>
+            <td class="total-label">وصول شدہ (Paid):</td>
+            <td class="total-val">Rs. <?php echo number_format($sale['paid_amount'], 2); ?></td>
         </tr>
         <?php if ($sale['change_amount'] > 0): ?>
         <tr>
-            <td>واپسی بقایا (Change):</td>
-            <td class="text-end fw-bold">Rs. <?php echo number_format($sale['change_amount'], 2); ?></td>
+            <td class="total-label">واپسی (Change):</td>
+            <td class="total-val fw-bold">Rs. <?php echo number_format($sale['change_amount'], 2); ?></td>
         </tr>
         <?php endif; ?>
         <?php if ($sale['balance_amount'] > 0): ?>
         <tr>
-            <td style="color: #000000 !important;">ادھار کھاتہ (Balance Due):</td>
-            <td class="text-end fw-bold" style="color: #000000 !important;">Rs. <?php echo number_format($sale['balance_amount'], 2); ?></td>
+            <td class="total-label" style="color: #000000 !important;">ادھار (Balance Due):</td>
+            <td class="total-val fw-bold" style="color: #000000 !important;">Rs. <?php echo number_format($sale['balance_amount'], 2); ?></td>
         </tr>
         <?php if ($sale['customer_id'] > 0): ?>
         <tr>
-            <td>موجودہ کل کھاتہ بقایا:</td>
-            <td class="text-end fw-bold">Rs. <?php echo number_format($sale['cust_current_balance'], 2); ?></td>
+            <td class="total-label">موجودہ کھاتہ بقایا:</td>
+            <td class="total-val fw-bold">Rs. <?php echo number_format($sale['cust_current_balance'], 2); ?></td>
         </tr>
         <?php endif; ?>
         <?php endif; ?>
