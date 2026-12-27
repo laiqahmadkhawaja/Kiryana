@@ -121,6 +121,14 @@ function initPOS() {
             updateModalChange();
         });
     }
+
+    // Modal Deposit Account change listener (Auto-sync Payment Method with selected account)
+    const modalPaymentAccount = document.getElementById('modalPaymentAccount');
+    if (modalPaymentAccount) {
+        modalPaymentAccount.addEventListener('change', function () {
+            syncPaymentMethodWithAccount(true);
+        });
+    }
 }
 
 // Setup Keyboard Hotkeys (F2, F4, F8, F9)
@@ -563,6 +571,9 @@ function triggerCheckout() {
             paymentMethodSelect.value = 'Cash';
         }
 
+        // Sync payment method with default/selected deposit account
+        syncPaymentMethodWithAccount(false);
+
         // Carry over Tendered cash from main screen if entered; otherwise default to grand total
         const modalCash = document.getElementById('modalPaidAmount');
         const cashTenderedEl = document.getElementById('cashTenderedInput');
@@ -583,6 +594,33 @@ function triggerCheckout() {
             modalCash.select();
         }, 400);
     }
+}
+
+// Auto-sync Payment Method based on selected Deposit Account type
+function syncPaymentMethodWithAccount(forceOverrideCredit = false) {
+    const accSelect = document.getElementById('modalPaymentAccount');
+    const methodSelect = document.getElementById('modalPaymentMethod');
+    if (!accSelect || !methodSelect) return;
+
+    if (!forceOverrideCredit && methodSelect.value === 'Customer Credit') {
+        return;
+    }
+
+    const opt = accSelect.options[accSelect.selectedIndex];
+    const accType = opt ? (opt.dataset.type || 'cash') : 'cash';
+
+    let targetMethod = 'Cash';
+    if (accType === 'bank') targetMethod = 'Bank Transfer';
+    else if (accType === 'wallet_jazzcash') targetMethod = 'JazzCash';
+    else if (accType === 'wallet_easypaisa') targetMethod = 'Easypaisa';
+    else targetMethod = 'Cash';
+
+    if (typeof syncSearchableSelect === 'function') {
+        syncSearchableSelect(methodSelect, targetMethod);
+    } else {
+        methodSelect.value = targetMethod;
+    }
+    updateModalChange();
 }
 
 // Update Modal Change

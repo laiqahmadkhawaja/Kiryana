@@ -227,9 +227,18 @@ require_once __DIR__ . '/includes/header.php';
 
                 <div class="mb-3">
                     <label class="form-label fw-bold small">جمع کا اکاؤنٹ (Deposit Account):</label>
+                    <?php
+                        $default_acc_id = (int)get_setting('default_payment_account_id', 0);
+                        $has_default_match = false;
+                        foreach ($accounts as $a_chk) {
+                            if ((int)$a_chk['id'] === $default_acc_id) { $has_default_match = true; break; }
+                        }
+                    ?>
                     <select id="modalPaymentAccount" class="form-select">
-                        <?php foreach ($accounts as $acc): ?>
-                            <option value="<?php echo $acc['id']; ?>" <?php echo $acc['account_type'] == 'cash' ? 'selected' : ''; ?>>
+                        <?php foreach ($accounts as $acc):
+                            $is_sel = $has_default_match ? ((int)$acc['id'] === $default_acc_id) : ($acc['account_type'] == 'cash');
+                        ?>
+                            <option value="<?php echo $acc['id']; ?>" data-type="<?php echo htmlspecialchars($acc['account_type']); ?>" <?php echo $is_sel ? 'selected' : ''; ?>>
                                 <?php echo htmlspecialchars($acc['account_name']); ?> (موجودہ: <?php echo format_currency($acc['current_balance']); ?>)
                             </option>
                         <?php endforeach; ?>

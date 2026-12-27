@@ -169,7 +169,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
+// Handle Set Default Account
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'set_default_account') {
+    verify_csrf();
+    $def_id = (int)($_POST['account_id'] ?? 0);
+    if ($def_id > 0) {
+        set_setting('default_payment_account_id', (string)$def_id);
+        $msg = "ڈیفالٹ اکاؤنٹ منتخب کر لیا گیا! اب بلنگ کے وقت یہی اکاؤنٹ پہلے سے منتخب ہوگا۔";
+    }
+}
+
 $accounts = db_fetch_all("SELECT * FROM accounts WHERE status = 'active' ORDER BY account_type ASC, id ASC");
+$default_acc_id = (int)get_setting('default_payment_account_id', 0);
 
 // Transfers history
 $transfers = db_fetch_all("SELECT t.*, fa.account_name AS from_name, ta.account_name AS to_name, u.full_name AS user_name 
@@ -226,17 +237,34 @@ require_once __DIR__ . '/includes/sidebar.php';
                 <div class="card-body p-3 d-flex flex-column justify-content-between">
                     <div>
                         <div class="d-flex justify-content-between align-items-start mb-2">
-                            <span class="badge <?php 
-                                if ($acc['account_type'] == 'cash') echo 'bg-success';
-                                elseif ($acc['account_type'] == 'wallet_jazzcash') echo 'bg-danger';
-                                elseif ($acc['account_type'] == 'wallet_easypaisa') echo 'bg-success';
-                                else echo 'bg-primary';
-                            ?> text-uppercase">
-                                <?php echo str_replace('wallet_', '', $acc['account_type']); ?>
-                            </span>
-                            <button class="btn btn-sm btn-light p-1" onclick="openEditAccountModal(<?php echo htmlspecialchars(json_encode($acc)); ?>)">
-                                <i class="bi bi-pencil"></i>
-                            </button>
+                            <div class="d-flex gap-1 align-items-center flex-wrap">
+                                <span class="badge <?php 
+                                    if ($acc['account_type'] == 'cash') echo 'bg-success';
+                                    elseif ($acc['account_type'] == 'wallet_jazzcash') echo 'bg-danger';
+                                    elseif ($acc['account_type'] == 'wallet_easypaisa') echo 'bg-success';
+                                    else echo 'bg-primary';
+                                ?> text-uppercase">
+                                    <?php echo str_replace('wallet_', '', $acc['account_type']); ?>
+                                </span>
+                                <?php if ((int)$acc['id'] === $default_acc_id): ?>
+                                    <span class="badge bg-warning text-dark"><i class="bi bi-star-fill me-1"></i>ڈیفالٹ</span>
+                                <?php endif; ?>
+                            </div>
+                            <div class="d-flex gap-1">
+                                <?php if ((int)$acc['id'] !== $default_acc_id): ?>
+                                    <form method="POST" action="accounts.php" class="d-inline">
+                                        <?php echo csrf_field(); ?>
+                                        <input type="hidden" name="action" value="set_default_account">
+                                        <input type="hidden" name="account_id" value="<?php echo $acc['id']; ?>">
+                                        <button type="submit" class="btn btn-sm btn-outline-warning text-dark py-0 px-2" title="ڈیفالٹ اکاؤنٹ بنائیں">
+                                            <i class="bi bi-star"></i> ڈیفالٹ
+                                        </button>
+                                    </form>
+                                <?php endif; ?>
+                                <button class="btn btn-sm btn-light p-1" onclick="openEditAccountModal(<?php echo htmlspecialchars(json_encode($acc)); ?>)">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                            </div>
                         </div>
                         <h6 class="fw-bold mb-1"><?php echo htmlspecialchars($acc['account_name']); ?></h6>
                         <div class="small text-muted mb-2">

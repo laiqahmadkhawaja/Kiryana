@@ -174,6 +174,12 @@ function initSearchableSelect(selectEl) {
         if (document.body.getAttribute('dir') === 'rtl') {
             dropdown.setAttribute('dir', 'rtl');
         }
+        const content = dropdown.querySelector('.ts-dropdown-content');
+        if (content && !content.dataset.scrollBound) {
+            content.dataset.scrollBound = '1';
+            content.addEventListener('wheel', function (ev) { ev.stopPropagation(); }, { passive: true });
+            content.addEventListener('touchmove', function (ev) { ev.stopPropagation(); }, { passive: true });
+        }
     });
 }
 
