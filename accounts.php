@@ -204,7 +204,7 @@ require_once __DIR__ . '/includes/sidebar.php';
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <a href="account_ledger.php" class="btn btn-outline-primary fw-bold shadow-sm">
-            <i class="bi bi-journal-text me-1"></i> اکاؤنٹ لیجر (In/Out)
+            <i class="bi bi-journal-text me-1"></i> اکاؤنٹ لیجر و ایڈجسٹمنٹ
         </a>
         <button class="btn btn-primary fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#transferModal">
             <i class="bi bi-arrow-left-right me-1"></i> رقم ٹرانسفر کریں (Transfer Funds)

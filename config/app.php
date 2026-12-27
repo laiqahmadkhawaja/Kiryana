@@ -8,14 +8,24 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/lang.php';
 
-// Auto-run database migrations once whenever an OTA update changes ota_version.json
+// Auto-run database migrations if migrations table is missing or OTA update changed ota_version.json
 $ota_ver_file = __DIR__ . '/../ota_version.json';
+$ota_commit = '';
 if (file_exists($ota_ver_file)) {
     $ota_data = @json_decode(@file_get_contents($ota_ver_file), true);
     $ota_commit = $ota_data['commit'] ?? '';
-    if ($ota_commit !== '' && get_setting('last_migrated_commit', '') !== $ota_commit) {
-        require_once __DIR__ . '/migrate.php';
-        run_system_migrations();
+}
+$need_mig = false;
+if ($ota_commit !== '' && get_setting('last_migrated_commit', '') !== $ota_commit) {
+    $need_mig = true;
+} elseif (get_setting('schema_mig_v3', '') !== '1') {
+    $need_mig = true;
+}
+if ($need_mig) {
+    require_once __DIR__ . '/migrate.php';
+    run_system_migrations();
+    set_setting('schema_mig_v3', '1');
+    if ($ota_commit !== '') {
         set_setting('last_migrated_commit', $ota_commit);
     }
 }

@@ -1,5 +1,5 @@
 <?php
-// config/migrate.php - Idempotent Database Migration Runner (MySQL & SQLite compatible)
+// config/migrate.php - File-based Idempotent Database Migration Runner (MySQL & SQLite compatible)
 
 if (!function_exists('kiryana_table_exists')) {
     function kiryana_table_exists($table) {
@@ -51,36 +51,24 @@ if (!function_exists('kiryana_table_exists')) {
             $applied[$r['migration_name']] = true;
         }
 
-        // 2. Define ordered idempotent migrations (safe to re-check on both MySQL & SQLite)
-        $migrations = [
-            '2026_12_27_001_ensure_core_columns' => function () {
-                kiryana_add_column('products', 'min_sale_price', 'DECIMAL(12,2) NOT NULL DEFAULT 0.00', 'REAL NOT NULL DEFAULT 0.00');
-                kiryana_add_column('sales', 'shift_id', 'INT DEFAULT 0', 'INTEGER DEFAULT 0');
-                kiryana_add_column('expenses', 'shift_id', 'INT DEFAULT 0', 'INTEGER DEFAULT 0');
-                kiryana_add_column('expenses', 'reference_no', "VARCHAR(50) DEFAULT ''", "TEXT DEFAULT ''");
-                kiryana_add_column('purchases', 'payment_account_id', 'INT DEFAULT 0', 'INTEGER DEFAULT 0');
-                kiryana_add_column('sale_items', 'returned_qty', 'DECIMAL(12,3) DEFAULT 0.000', 'REAL DEFAULT 0.000');
-            },
-            '2026_12_27_002_ensure_default_account_setting' => function () {
-                $cur = get_setting('default_payment_account_id', '');
-                if ($cur === '') {
-                    $cash = db_fetch_one("SELECT id FROM accounts WHERE account_type = 'cash' AND status = 'active' ORDER BY id ASC LIMIT 1");
-                    if ($cash) {
-                        set_setting('default_payment_account_id', (string)$cash['id']);
-                    }
-                }
-            },
-        ];
+        // 2. Load ordered migration files from database/migrations/*.php
+        $mig_dir = __DIR__ . '/../database/migrations';
+        $files = is_dir($mig_dir) ? (glob($mig_dir . '/*.php') ?: []) : [];
+        sort($files, SORT_STRING);
 
         $ran = [];
         $errors = [];
 
-        foreach ($migrations as $name => $fn) {
+        foreach ($files as $file) {
+            $name = basename($file, '.php');
             if (isset($applied[$name])) {
                 continue;
             }
             try {
-                $fn();
+                $fn = require $file;
+                if (is_callable($fn)) {
+                    $fn();
+                }
                 $name_esc = db_escape($name);
                 $conn->query("INSERT IGNORE INTO migrations (migration_name, applied_at) VALUES ('$name_esc', NOW())");
                 $ran[] = $name;

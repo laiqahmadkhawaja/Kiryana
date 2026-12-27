@@ -10,6 +10,72 @@ $err = '';
 $accounts = db_fetch_all("SELECT * FROM accounts WHERE status = 'active' ORDER BY account_type ASC, id ASC");
 $account_id = isset($_GET['id']) ? (int)$_GET['id'] : (isset($accounts[0]['id']) ? (int)$accounts[0]['id'] : 0);
 
+// Handle Payment / Balance Adjustment Entry (Cash In + / Cash Out -)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add_adjustment') {
+    verify_csrf();
+    $adj_acc_id = (int)($_POST['account_id'] ?? 0);
+    $adj_type = ($_POST['adjust_type'] ?? 'in') === 'out' ? 'out' : 'in';
+    $amount = round((float)($_POST['amount'] ?? 0), 2);
+    $adjust_date = $_POST['adjust_date'] ?? date('Y-m-d');
+    $reason = trim($_POST['reason'] ?? 'Manual payment adjustment');
+
+    $acc_row = db_fetch_one("SELECT * FROM accounts WHERE id = $adj_acc_id");
+    if (!$acc_row) {
+        $err = "Account not found! اکاؤنٹ موجود نہیں ہے۔";
+    } elseif ($amount <= 0) {
+        $err = "برائے مہربانی درست رقم درج کریں!";
+    } else {
+        $conn->begin_transaction();
+        try {
+            $user_id = (int)($_SESSION['user_id'] ?? 0);
+            $ref_no = 'ADJ-' . date('Ymd-His');
+            $r_esc = db_escape($reason);
+            $d_esc = db_escape($adjust_date);
+
+            $delta = $adj_type === 'in' ? $amount : -$amount;
+            $conn->query("UPDATE accounts SET current_balance = current_balance + ($delta) WHERE id = $adj_acc_id");
+            $conn->query("INSERT INTO account_adjustments (account_id, adjust_type, amount, reference_no, reason, adjust_date, created_by)
+                          VALUES ($adj_acc_id, '$adj_type', $amount, '$ref_no', '$r_esc', '$d_esc', $user_id)");
+
+            log_audit("Account Adjustment ($adj_type)", "account_adjustments", $conn->insert_id, "Account: {$acc_row['account_name']} | Type: $adj_type | Amount: $amount | Reason: $reason");
+            $conn->commit();
+            $msg = "پیمنٹ ایڈجسٹمنٹ انٹری (" . ($adj_type === 'in' ? '+' : '-') . format_currency($amount) . ") کامیابی سے محفوظ ہو گئی!";
+            $account_id = $adj_acc_id;
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = $e->getMessage();
+        }
+    }
+}
+
+// Handle Delete / Reverse Adjustment Entry
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_adjustment') {
+    verify_csrf();
+    $adj_id = (int)($_POST['adjustment_id'] ?? 0);
+    if ($adj_id > 0) {
+        $conn->begin_transaction();
+        try {
+            $adj = db_fetch_one("SELECT * FROM account_adjustments WHERE id = $adj_id FOR UPDATE");
+            if (!$adj) {
+                throw new Exception("Adjustment entry not found!");
+            }
+            $acc_id_rev = (int)$adj['account_id'];
+            $amt_rev = (float)$adj['amount'];
+            $rev_delta = $adj['adjust_type'] === 'in' ? -$amt_rev : $amt_rev;
+
+            $conn->query("UPDATE accounts SET current_balance = current_balance + ($rev_delta) WHERE id = $acc_id_rev");
+            $conn->query("DELETE FROM account_adjustments WHERE id = $adj_id");
+            log_audit("Delete Account Adjustment", "account_adjustments", $adj_id, "Reversed: {$adj['adjust_type']} $amt_rev");
+            $conn->commit();
+            $msg = "ایڈجسٹمنٹ انٹری حذف کر کے اکاؤنٹ بیلنس بحال کر دیا گیا!";
+            $account_id = $acc_id_rev;
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = $e->getMessage();
+        }
+    }
+}
+
 // Handle Direct Balance Adjustment / Reconciliation
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'adjust_balance') {
     verify_csrf();
@@ -24,6 +90,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $old_balance = (float)$acc_row['current_balance'];
         $diff = round($new_balance - $old_balance, 2);
         $conn->query("UPDATE accounts SET current_balance = $new_balance WHERE id = $adj_acc_id");
+        if (abs($diff) >= 0.01) {
+            $user_id = (int)($_SESSION['user_id'] ?? 0);
+            $adj_type = $diff > 0 ? 'in' : 'out';
+            $abs_diff = abs($diff);
+            $ref_no = 'REC-' . date('Ymd-His');
+            $r_esc = db_escape($reason);
+            $today_d = date('Y-m-d');
+            $conn->query("INSERT INTO account_adjustments (account_id, adjust_type, amount, reference_no, reason, adjust_date, created_by)
+                          VALUES ($adj_acc_id, '$adj_type', $abs_diff, '$ref_no', '$r_esc', '$today_d', $user_id)");
+        }
         log_audit(
             "Adjust Account Balance",
             "accounts",
@@ -264,6 +340,29 @@ if ($account_id > 0) {
         ];
     }
 
+    // 9. Payment / Balance Adjustments (IN & OUT)
+    if (function_exists('kiryana_table_exists') ? kiryana_table_exists('account_adjustments') : true) {
+        $sql_adj = "SELECT id, adjust_type, amount, reference_no, reason, created_at AS tx_date
+                    FROM account_adjustments
+                    WHERE account_id = $account_id
+                      AND " . $date_cond('created_at');
+        foreach (db_fetch_all($sql_adj) as $r) {
+            $is_in = ($r['adjust_type'] === 'in');
+            $entries[] = [
+                'tx_date' => $r['tx_date'],
+                'flow'    => $is_in ? 'in' : 'out',
+                'type'    => $is_in ? 'بیلنس ایڈجسٹمنٹ (+)' : 'بیلنس ایڈجسٹمنٹ (-)',
+                'badge'   => $is_in ? 'bg-success' : 'bg-warning text-dark',
+                'ref_no'  => $r['reference_no'] ?: ('ADJ-' . $r['id']),
+                'details' => $r['reason'] ?: 'Manual balance adjustment',
+                'amount'  => (float)$r['amount'],
+                'adj_id'  => (int)$r['id'],
+                'edit_url' => '',
+                'edit_label' => ''
+            ];
+        }
+    }
+
     // Calculate totals before flow filter
     foreach ($entries as $e) {
         if ($e['flow'] === 'in') $total_in += $e['amount'];
@@ -299,8 +398,11 @@ require_once __DIR__ . '/includes/sidebar.php';
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <?php if ($account): ?>
+            <button class="btn btn-primary fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#addAdjustmentModal">
+                <i class="bi bi-plus-slash-minus me-1"></i> پیمنٹ ایڈجسٹمنٹ انٹری (Adjustment)
+            </button>
             <button class="btn btn-warning fw-bold text-dark shadow-sm" data-bs-toggle="modal" data-bs-target="#adjustBalanceModal">
-                <i class="bi bi-sliders me-1"></i> بیلنس ایڈجسٹ کریں (Adjust Balance)
+                <i class="bi bi-sliders me-1"></i> نیا بیلنس سیٹ کریں (Reconcile)
             </button>
         <?php endif; ?>
         <a href="accounts.php" class="btn btn-outline-secondary fw-bold">
@@ -435,9 +537,20 @@ require_once __DIR__ . '/includes/sidebar.php';
                                     <?php echo $e['flow'] === 'out' ? '-' . format_currency($e['amount']) : '-'; ?>
                                 </td>
                                 <td class="text-center">
-                                    <a href="<?php echo htmlspecialchars($e['edit_url']); ?>" class="btn btn-sm btn-outline-primary">
-                                        <i class="bi bi-pencil-square me-1"></i> <?php echo $e['edit_label']; ?>
-                                    </a>
+                                    <?php if (!empty($e['adj_id'])): ?>
+                                        <form method="POST" action="account_ledger.php?id=<?php echo $account_id; ?>" class="d-inline" onsubmit="return confirm('کیا آپ واقعی یہ ایڈجسٹمنٹ انٹری حذف کر کے بیلنس بحال کرنا چاہتے ہیں؟');">
+                                            <?php echo csrf_field(); ?>
+                                            <input type="hidden" name="action" value="delete_adjustment">
+                                            <input type="hidden" name="adjustment_id" value="<?php echo (int)$e['adj_id']; ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                <i class="bi bi-trash me-1"></i> حذف / ریورس
+                                            </button>
+                                        </form>
+                                    <?php else: ?>
+                                        <a href="<?php echo htmlspecialchars($e['edit_url']); ?>" class="btn btn-sm btn-outline-primary">
+                                            <i class="bi bi-pencil-square me-1"></i> <?php echo $e['edit_label']; ?>
+                                        </a>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -447,6 +560,56 @@ require_once __DIR__ . '/includes/sidebar.php';
         </div>
     </div>
 </div>
+
+<!-- Add Payment / Balance Adjustment Entry Modal -->
+<?php if ($account): ?>
+<div class="modal fade" id="addAdjustmentModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-primary text-white py-3">
+                <h5 class="modal-title fw-bold"><i class="bi bi-plus-slash-minus me-2"></i> پیمنٹ / بیلنس ایڈجسٹمنٹ انٹری</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="account_ledger.php?id=<?php echo $account_id; ?>">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="add_adjustment">
+                <input type="hidden" name="account_id" value="<?php echo $account_id; ?>">
+                <div class="modal-body p-4">
+                    <div class="alert alert-light border small mb-3">
+                        اکاؤنٹ: <strong><?php echo htmlspecialchars($account['account_name']); ?></strong><br>
+                        موجودہ بیلنس: <strong class="text-primary"><?php echo format_currency($account['current_balance']); ?></strong>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">ایڈجسٹمنٹ کی قسم (Type) *</label>
+                        <select name="adjust_type" class="form-select" required>
+                            <option value="in">(+) رقم جمع / اضافہ (Cash In / Add Balance)</option>
+                            <option value="out">(-) رقم نکلوائی / کمی (Cash Out / Deduct Balance)</option>
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">رقم (Amount) *</label>
+                            <input type="number" step="0.01" min="0.01" name="amount" class="form-control fw-bold" placeholder="0.00" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">تاریخ (Date)</label>
+                            <input type="date" name="adjust_date" class="form-control" value="<?php echo date('Y-m-d'); ?>" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">وجہ / تفصیل (Reason) *</label>
+                        <input type="text" name="reason" class="form-control" placeholder="مثلاً: مالک نے کیش شامل کیا، بینک چارجز، اوپننگ بیلنس..." required>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">منسوخ</button>
+                    <button type="submit" class="btn btn-primary fw-bold px-4">انٹری محفوظ کریں</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- Adjust Balance Modal -->
 <?php if ($account): ?>
