@@ -154,14 +154,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
+// Search & Filter for ledger
+$q_search = trim($_GET['q'] ?? '');
+$from_date = trim($_GET['from_date'] ?? '');
+$to_date = trim($_GET['to_date'] ?? '');
+$tx_type = trim($_GET['type'] ?? '');
+
+$ledger_where = "WHERE cl.customer_id = $customer_id";
+if ($q_search !== '') {
+    $q_esc = db_escape($q_search);
+    $ledger_where .= " AND (cl.reference_no LIKE '%$q_esc%' OR cl.notes LIKE '%$q_esc%' OR a.account_name LIKE '%$q_esc%')";
+}
+if ($from_date !== '') {
+    $f_esc = db_escape($from_date);
+    $ledger_where .= " AND DATE(cl.created_at) >= '$f_esc'";
+}
+if ($to_date !== '') {
+    $t_esc = db_escape($to_date);
+    $ledger_where .= " AND DATE(cl.created_at) <= '$t_esc'";
+}
+if ($tx_type !== '') {
+    $ty_esc = db_escape($tx_type);
+    $ledger_where .= " AND cl.transaction_type = '$ty_esc'";
+}
+
 // Fetch ledger
 $ledger = db_fetch_all("SELECT cl.*, a.account_name, u.full_name AS user_name 
                         FROM customer_ledger cl 
                         LEFT JOIN accounts a ON cl.account_id = a.id 
                         LEFT JOIN users u ON cl.created_by = u.id 
-                        WHERE cl.customer_id = $customer_id 
+                        $ledger_where 
                         ORDER BY cl.id ASC");
 
+$all_customers = db_fetch_all("SELECT id, name, phone, current_balance FROM customers WHERE status = 'active' ORDER BY name ASC");
 $accounts = db_fetch_all("SELECT * FROM accounts WHERE status = 'active' ORDER BY account_type ASC");
 
 require_once __DIR__ . '/includes/header.php';
@@ -196,7 +221,7 @@ require_once __DIR__ . '/includes/sidebar.php';
 <?php if ($err): ?><div class="alert alert-danger py-2 alert-dismissible fade show"><?php echo $err; ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div><?php endif; ?>
 
 <!-- Current Khata Balance Card -->
-<div class="card border-0 shadow-sm rounded-3 mb-4 bg-light">
+<div class="card border-0 shadow-sm rounded-3 mb-3 bg-light">
     <div class="card-body p-3 d-flex justify-content-between align-items-center">
         <div>
             <div class="small text-muted">موجودہ واجب الادا ادھار (Current Khata Balance):</div>
@@ -206,6 +231,48 @@ require_once __DIR__ . '/includes/sidebar.php';
             <span class="badge bg-secondary p-2 mb-1 d-block">ادھار کی حد: <?php echo format_currency($customer['credit_limit']); ?></span>
             <span class="small text-muted">ابتدائی بیلنس: <?php echo format_currency($customer['opening_balance']); ?></span>
         </div>
+    </div>
+</div>
+
+<!-- Search & Customer Switcher Bar -->
+<div class="card border-0 shadow-sm rounded-3 mb-3 d-print-none">
+    <div class="card-body p-2 p-md-3">
+        <form method="GET" action="customer_ledger.php" class="row g-2 align-items-end">
+            <div class="col-12 col-md-3">
+                <label class="form-label small fw-bold mb-1">گاہک تبدیل کریں (Switch Customer)</label>
+                <select name="id" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <?php foreach ($all_customers as $c_opt): ?>
+                        <option value="<?php echo $c_opt['id']; ?>" <?php echo $c_opt['id'] == $customer_id ? 'selected' : ''; ?>>
+                            <?php echo htmlspecialchars($c_opt['name']); ?> <?php echo $c_opt['phone'] ? '(' . htmlspecialchars($c_opt['phone']) . ')' : ''; ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small fw-bold mb-1">تلاش (حوالہ / تفصیل / اکاؤنٹ)</label>
+                <input type="text" name="q" class="form-control form-control-sm" placeholder="بل #، نوٹ یا اکاؤنٹ..." value="<?php echo htmlspecialchars($q_search); ?>">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">قسم</label>
+                <select name="type" class="form-select form-select-sm">
+                    <option value="">تمام (All)</option>
+                    <option value="sale" <?php echo $tx_type === 'sale' ? 'selected' : ''; ?>>سیل بل</option>
+                    <option value="payment" <?php echo $tx_type === 'payment' ? 'selected' : ''; ?>>وصولی کیش</option>
+                    <option value="sale_return" <?php echo $tx_type === 'sale_return' ? 'selected' : ''; ?>>واپسی کریڈٹ</option>
+                    <option value="opening" <?php echo $tx_type === 'opening' ? 'selected' : ''; ?>>ابتدائی</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">از تاریخ</label>
+                <input type="date" name="from_date" class="form-control form-control-sm" value="<?php echo htmlspecialchars($from_date); ?>">
+            </div>
+            <div class="col-6 col-md-2 d-flex gap-1">
+                <button type="submit" class="btn btn-sm btn-primary fw-bold w-100">تلاش</button>
+                <?php if ($q_search !== '' || $from_date !== '' || $to_date !== '' || $tx_type !== ''): ?>
+                    <a href="customer_ledger.php?id=<?php echo $customer_id; ?>" class="btn btn-sm btn-outline-secondary" title="ری سیٹ"><i class="bi bi-x-lg"></i></a>
+                <?php endif; ?>
+            </div>
+        </form>
     </div>
 </div>
 

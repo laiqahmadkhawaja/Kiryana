@@ -137,16 +137,39 @@ require_once __DIR__ . '/includes/sidebar.php';
 <?php if ($err): ?><div class="alert alert-danger py-2 alert-dismissible fade show"><?php echo $err; ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div><?php endif; ?>
 
 <!-- Total Receivables Card -->
-<div class="card border-0 bg-warning-subtle text-warning-emphasis shadow-sm mb-4">
-    <div class="card-body p-3 d-flex justify-content-between align-items-center">
+<div class="card border-0 bg-warning-subtle text-warning-emphasis shadow-sm mb-3">
+    <div class="card-body p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
             <span class="fw-semibold">گاہکوں سے کل وصول طلب ادھار کھاتہ (Total Outstanding Balances):</span>
             <h3 class="fw-bold mb-0 text-danger"><?php echo format_currency($tot_outstanding['total']); ?></h3>
         </div>
         <div class="d-flex gap-2">
-            <a href="customers.php?filter_balance=due" class="btn btn-sm btn-outline-danger fw-bold">صرف بقایا والے گاہک</a>
+            <a href="customers.php?filter_balance=due<?php echo !empty($q) ? '&q=' . urlencode($q) : ''; ?>" class="btn btn-sm btn-outline-danger fw-bold">صرف بقایا والے گاہک</a>
             <a href="customers.php" class="btn btn-sm btn-outline-secondary">تمام گاہک</a>
         </div>
+    </div>
+</div>
+
+<!-- Search Bar -->
+<div class="card border-0 shadow-sm rounded-3 mb-3">
+    <div class="card-body p-2 p-md-3">
+        <form method="GET" action="customers.php" class="row g-2 align-items-center">
+            <?php if ($filter_balance === 'due'): ?>
+                <input type="hidden" name="filter_balance" value="due">
+            <?php endif; ?>
+            <div class="col">
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                    <input type="text" name="q" class="form-control border-start-0" placeholder="گاہک کا نام، موبائل نمبر یا پتہ تلاش کریں..." value="<?php echo htmlspecialchars($q); ?>">
+                </div>
+            </div>
+            <div class="col-auto d-flex gap-2">
+                <button type="submit" class="btn btn-primary fw-bold px-3">تلاش کریں</button>
+                <?php if (!empty($q)): ?>
+                    <a href="customers.php<?php echo $filter_balance === 'due' ? '?filter_balance=due' : ''; ?>" class="btn btn-outline-secondary" title="ری سیٹ"><i class="bi bi-x-lg"></i></a>
+                <?php endif; ?>
+            </div>
+        </form>
     </div>
 </div>
 
