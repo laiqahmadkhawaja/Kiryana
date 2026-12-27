@@ -12,7 +12,7 @@
 <!-- Chart.js for reports (Local) -->
 <script src="assets/vendor/chartjs/chart.umd.min.js"></script>
 <!-- App JS -->
-<script src="assets/js/app.js"></script>
+<script src="assets/js/app.js?v=<?php echo filemtime(__DIR__ . '/../assets/js/app.js'); ?>"></script>
 <!-- Print Utilities: opens clean print-only window (no navbar/sidebar) -->
 <script src="assets/js/print-utils.js"></script>
 

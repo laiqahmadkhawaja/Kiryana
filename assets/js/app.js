@@ -27,7 +27,74 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     });
     observer.observe(document.body, { childList: true, subtree: true });
+
+    // Auto-focus first visible field on page load (if nothing is focused yet)
+    setTimeout(function () {
+        const active = document.activeElement;
+        if (!active || active === document.body || active === document.documentElement) {
+            const root = document.querySelector('.main-content') || document.body;
+            focusFirstField(root, true);
+        }
+    }, 80);
 });
+
+// Global auto-focus on first visible field whenever any Bootstrap modal opens
+document.addEventListener('shown.bs.modal', function (e) {
+    if (e.target) {
+        focusFirstField(e.target, false);
+    }
+});
+
+function focusFirstField(container, preventScroll = false) {
+    if (!container) return;
+
+    const isVisible = (el) => {
+        if (!el || el.disabled || el.readOnly) return false;
+        if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false;
+        return true;
+    };
+
+    // 1. Prefer explicit [autofocus] inside container
+    const explicit = container.querySelector('[autofocus]');
+    if (explicit && isVisible(explicit)) {
+        if (explicit.tomselect) {
+            explicit.tomselect.focus();
+        } else {
+            explicit.focus({ preventScroll: preventScroll });
+            if (explicit.select && (explicit.type === 'number' || explicit.type === 'text' || explicit.type === 'search')) {
+                try { explicit.select(); } catch (err) {}
+            }
+        }
+        return;
+    }
+
+    // 2. Otherwise pick the first visible input/textarea/select
+    const selector = [
+        'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([disabled]):not([readonly])',
+        'textarea:not([disabled]):not([readonly])',
+        'select:not([disabled])'
+    ].join(', ');
+
+    const candidates = container.querySelectorAll(selector);
+    for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        // Skip TomSelect's internal hidden original <select> and focus its control_input instead
+        if (el.tagName === 'SELECT' && el.tomselect) {
+            if (el.tomselect.control && el.tomselect.control.offsetParent !== null) {
+                el.tomselect.focus();
+                return;
+            }
+            continue;
+        }
+        if (isVisible(el)) {
+            el.focus({ preventScroll: preventScroll });
+            if (!preventScroll && el.select && (el.type === 'number' || el.type === 'text' || el.type === 'search')) {
+                try { el.select(); } catch (err) {}
+            }
+            return;
+        }
+    }
+}
 
 function shouldMakeSearchable(selectEl) {
     if (!selectEl || selectEl.tomselect) return false;
