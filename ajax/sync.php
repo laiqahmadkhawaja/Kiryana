@@ -21,7 +21,9 @@ if (!$authorized) {
 }
 
 $action = $_REQUEST['action'] ?? '';
-$sync_tables = ['settings', 'users', 'units', 'categories', 'brands', 'accounts', 'products', 'customers', 'suppliers'];
+$master_tables = ['settings', 'users', 'units', 'categories', 'brands', 'accounts', 'products', 'customers', 'suppliers'];
+$tx_tables = ['shifts', 'sales', 'sale_items', 'sale_payments', 'expenses', 'customer_ledger', 'supplier_ledger'];
+$sync_tables = array_merge($master_tables, $tx_tables);
 
 // 1. Export master/reference snapshot from Live Server (or current DB)
 if ($action === 'export_snapshot') {
@@ -54,7 +56,14 @@ if ($action === 'import_snapshot') {
             $conn->query("SET FOREIGN_KEY_CHECKS = 0");
         }
 
+        $pending_row = db_fetch_one("SELECT COUNT(*) AS cnt FROM sync_queue WHERE status = 'pending'");
+        $has_pending = $pending_row && (int)$pending_row['cnt'] > 0;
+
         foreach ($sync_tables as $tbl) {
+            if ($has_pending && in_array($tbl, $tx_tables, true)) {
+                // Do not overwrite local transactional tables while offline items are still pending upload
+                continue;
+            }
             if (!isset($tables[$tbl]) || !is_array($tables[$tbl])) {
                 continue;
             }
