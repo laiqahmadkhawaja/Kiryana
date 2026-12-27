@@ -8,6 +8,18 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/lang.php';
 
+// Auto-run database migrations once whenever an OTA update changes ota_version.json
+$ota_ver_file = __DIR__ . '/../ota_version.json';
+if (file_exists($ota_ver_file)) {
+    $ota_data = @json_decode(@file_get_contents($ota_ver_file), true);
+    $ota_commit = $ota_data['commit'] ?? '';
+    if ($ota_commit !== '' && get_setting('last_migrated_commit', '') !== $ota_commit) {
+        require_once __DIR__ . '/migrate.php';
+        run_system_migrations();
+        set_setting('last_migrated_commit', $ota_commit);
+    }
+}
+
 // Check login status
 function is_logged_in() {
     return !empty($_SESSION['user_id']);

@@ -223,8 +223,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($is_last) {
             $tot_u = (int)($_POST['total_updated'] ?? 0) + $updated;
             $tot_a = (int)($_POST['total_added'] ?? 0) + $added;
+            require_once __DIR__ . '/config/migrate.php';
+            $mig_res = run_system_migrations();
             set_setting('last_system_update', date('Y-m-d H:i:s'));
-            log_audit("System Update (Folder Picker)", "system", 0, "Updated: $tot_u, Added: $tot_a");
+            log_audit("System Update (Folder Picker)", "system", 0, "Updated: $tot_u, Added: $tot_a, Migrations: {$mig_res['count']}");
         }
 
         echo json_encode([
@@ -234,7 +236,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'updated' => $updated,
             'added' => $added,
             'skipped' => $skipped,
-            'failed' => $failed
+            'failed' => $failed,
+            'migrations_run' => isset($mig_res) ? $mig_res['count'] : 0
         ]);
         exit;
     }
@@ -277,9 +280,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         } else {
                             $summary = apply_update_from_dir($source_root, $app_root, $preserve_db);
                             rrmdir($tmp_extract);
+                            require_once __DIR__ . '/config/migrate.php';
+                            $mig_res = run_system_migrations();
+                            $summary['migrations'] = $mig_res['count'];
                             set_setting('last_system_update', date('Y-m-d H:i:s'));
-                            log_audit("System Update (ZIP)", "system", 0, "Updated: {$summary['updated']}, Added: {$summary['added']}, Skipped: {$summary['skipped']}");
-                            $msg = "سسٹم کامیابی سے اپڈیٹ ہو گیا ہے!";
+                            log_audit("System Update (ZIP)", "system", 0, "Updated: {$summary['updated']}, Added: {$summary['added']}, Skipped: {$summary['skipped']}, Migrations: {$mig_res['count']}");
+                            $msg = "سسٹم کامیابی سے اپڈیٹ ہو گیا ہے! (Migrations: {$mig_res['count']})";
                         }
                     }
                 } else {
@@ -302,9 +308,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $err = "منتخب فولڈر میں Kiryana سسٹم کی فائلیں (index.php / config) نہیں ملیں۔";
             } else {
                 $summary = apply_update_from_dir($source_root, $app_root, $preserve_db);
+                require_once __DIR__ . '/config/migrate.php';
+                $mig_res = run_system_migrations();
+                $summary['migrations'] = $mig_res['count'];
                 set_setting('last_system_update', date('Y-m-d H:i:s'));
-                log_audit("System Update (Folder)", "system", 0, "Source: $source_root | Updated: {$summary['updated']}, Added: {$summary['added']}");
-                $msg = "سسٹم فولڈر سے کامیابی سے اپڈیٹ ہو گیا ہے!";
+                log_audit("System Update (Folder)", "system", 0, "Source: $source_root | Updated: {$summary['updated']}, Added: {$summary['added']}, Migrations: {$mig_res['count']}");
+                $msg = "سسٹم فولڈر سے کامیابی سے اپڈیٹ ہو گیا ہے! (Migrations: {$mig_res['count']})";
             }
         }
     }
