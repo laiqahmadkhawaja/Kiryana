@@ -128,6 +128,12 @@ $current_page = basename($_SERVER['PHP_SELF']);
                 <span>فروخت کی رپورٹس</span>
             </a>
         </li>
+        <li>
+            <a href="balance_sheet.php" class="<?php echo $current_page == 'balance_sheet.php' ? 'active' : ''; ?>">
+                <i class="bi bi-clipboard-data"></i>
+                <span>بیلنس شیٹ (Balance Sheet)</span>
+            </a>
+        </li>
 
         <li class="sidebar-heading">انتظام و کنٹرول</li>
         <li>
