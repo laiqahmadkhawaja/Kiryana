@@ -104,7 +104,15 @@ function setupHotkeys() {
             }
         } else if (e.key === 'F4') {
             e.preventDefault();
-            triggerCheckout();
+            const checkoutModalEl = document.getElementById('checkoutModal');
+            if (checkoutModalEl && checkoutModalEl.classList.contains('show')) {
+                const submitBtn = document.getElementById('btnSubmitSale');
+                if (!submitBtn || !submitBtn.disabled) {
+                    processSale();
+                }
+            } else {
+                triggerCheckout();
+            }
         } else if (e.key === 'F8') {
             e.preventDefault();
             holdCurrentBill();
