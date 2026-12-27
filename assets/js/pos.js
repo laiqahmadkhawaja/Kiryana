@@ -241,8 +241,8 @@ function renderCartTable() {
                 <div class="d-flex align-items-center gap-1 mt-1" style="font-size: 0.74rem;">
                     <span class="text-secondary">${item.unit_symbol} | Rs.</span>
                     <input type="number" step="0.01" min="${item.min_sale_price > 0 ? item.min_sale_price : 0}"
-                           class="form-control form-control-sm py-0 px-1 fw-semibold text-primary"
-                           style="width: 72px; min-height: 24px; font-size: 0.78rem;"
+                           class="form-control form-control-sm py-1 px-2 fw-bold text-primary"
+                           style="width: 92px; min-height: 28px; font-size: 0.88rem;"
                            value="${item.price}"
                            onchange="setItemPrice(${index}, this.value, this)"
                            title="ریٹ تبدیل کریں${item.min_sale_price > 0 ? ' (کم از کم: Rs. ' + item.min_sale_price.toFixed(2) + ')' : ''}">
