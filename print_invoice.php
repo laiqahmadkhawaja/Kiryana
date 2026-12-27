@@ -96,17 +96,17 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
         }
         
         /* Thermal Width Standards */
-        /* 58mm (2-inch roll) -> 48mm printable */
+        /* 58mm (2-inch roll) -> 46mm safe printable with right margin */
         .width-58mm {
-            width: 48mm;
-            max-width: 48mm;
-            font-size: 10px;
-        }
-        /* 80mm (3-inch roll) -> 72mm printable */
-        .width-80mm {
-            width: 72mm;
-            max-width: 72mm;
+            width: 46mm;
+            max-width: 46mm;
             font-size: 11.5px;
+        }
+        /* 80mm (3-inch roll) -> 68mm safe printable with right margin */
+        .width-80mm {
+            width: 68mm;
+            max-width: 68mm;
+            font-size: 13.5px;
         }
         /* A4 standard invoice */
         .width-a4 {
@@ -281,12 +281,16 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
                 background: #ffffff !important;
             }
             .width-58mm {
-                width: 48mm !important;
-                max-width: 48mm !important;
+                width: 46mm !important;
+                max-width: 46mm !important;
+                padding: 1mm 3mm 1mm 1mm !important;
+                font-size: 11.5px !important;
             }
             .width-80mm {
-                width: 72mm !important;
-                max-width: 72mm !important;
+                width: 68mm !important;
+                max-width: 68mm !important;
+                padding: 2mm 4mm 2mm 2mm !important;
+                font-size: 13.5px !important;
             }
             .width-a4 {
                 width: 100% !important;
@@ -432,14 +436,14 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
     <div class="header">
         <div class="store-title"><?php echo $store_name; ?></div>
         <div><?php echo htmlspecialchars($store_address); ?></div>
-        <div>فون: <?php echo htmlspecialchars($store_phone); ?></div>
+        <div>فون: <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo htmlspecialchars($store_phone); ?></span></div>
     </div>
 
     <!-- Invoice Meta -->
     <table class="meta-table">
         <tr>
-            <td class="text-start">بل نمبر: <strong><?php echo $sale['invoice_no']; ?></strong></td>
-            <td class="text-end"><?php echo date('d-m-Y h:i A', strtotime($sale['created_at'])); ?></td>
+            <td class="text-start">بل نمبر: <strong dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo $sale['invoice_no']; ?></strong></td>
+            <td class="text-end"><span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo date('d-m-Y h:i A', strtotime($sale['created_at'])); ?></span></td>
         </tr>
         <tr>
             <td class="text-start">گاہک: <strong><?php echo htmlspecialchars($sale['cust_name'] ?: ($sale['customer_name'] ?? 'عام خریدار')); ?></strong></td>
@@ -447,30 +451,37 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
         </tr>
         <?php if (!empty($sale['cust_phone'])): ?>
         <tr>
-            <td colspan="2" class="text-start">فون: <?php echo htmlspecialchars($sale['cust_phone']); ?></td>
+            <td colspan="2" class="text-start">فون: <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo htmlspecialchars($sale['cust_phone']); ?></span></td>
         </tr>
         <?php endif; ?>
     </table>
 
-    <!-- Items Table -->
+    <!-- Items Table (2-Row Per Item Layout) -->
     <table class="items-table">
         <thead>
             <tr>
-                <th style="width: 45%;">آئٹم</th>
-                <th class="text-center" style="width: 15%;">تعداد</th>
-                <th class="text-center" style="width: 20%;">ریٹ</th>
-                <th class="text-end" style="width: 20%;">رقم</th>
+                <th class="text-start" style="width: 36%;">تعداد / آئٹم</th>
+                <th class="text-center" style="width: 30%;">ریٹ</th>
+                <th class="text-end" style="width: 34%;">رقم</th>
             </tr>
         </thead>
         <tbody>
-            <?php foreach ($items as $it): ?>
+            <?php foreach ($items as $idx => $it): ?>
                 <tr>
-                    <td>
-                        <div class="fw-bold"><?php echo htmlspecialchars($it['product_name']); ?></div>
+                    <td colspan="3" style="padding: 4px 1px 1px; font-size: 1.05em;">
+                        <div class="fw-bold"><?php echo ($idx + 1) . '. ' . htmlspecialchars($it['product_name']); ?></div>
                     </td>
-                    <td class="text-center"><?php echo number_format($it['quantity'], 2); ?> <?php echo $it['unit_name']; ?></td>
-                    <td class="text-center"><?php echo number_format($it['unit_price'], 2); ?></td>
-                    <td class="text-end"><?php echo number_format($it['subtotal'], 2); ?></td>
+                </tr>
+                <tr style="border-bottom: 1px dashed #000000;">
+                    <td class="text-start" style="padding: 1px 1px 4px;">
+                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo number_format($it['quantity'], 2); ?> <?php echo htmlspecialchars($it['unit_name']); ?></span>
+                    </td>
+                    <td class="text-center" style="padding: 1px 1px 4px;">
+                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo number_format($it['unit_price'], 2); ?></span>
+                    </td>
+                    <td class="text-end fw-bold" style="padding: 1px 1px 4px;">
+                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo number_format($it['subtotal'], 2); ?></span>
+                    </td>
                 </tr>
             <?php endforeach; ?>
         </tbody>
