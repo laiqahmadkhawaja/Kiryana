@@ -519,7 +519,7 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
     <!-- Footer -->
     <div class="footer">
         <p><?php echo htmlspecialchars($footer_note); ?></p>
-        <p style="font-size: 0.8em; margin-top: 4px;">Software by Kiryana Store Management System</p>
+        <p style="font-size: 0.82em; margin-top: 4px; direction: ltr;">Software by: KH Soft<br>03150709606 (Whatsapp)</p>
     </div>
 </div>
 <?php endif; ?>
