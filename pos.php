@@ -284,7 +284,8 @@ require_once __DIR__ . '/includes/header.php';
                         </div>
                         <div class="col-6">
                             <label class="form-label small fw-bold">ادھار کی حد (Credit Limit)</label>
-                            <input type="number" id="qcCreditLimit" class="form-control" value="10000">
+                            <input type="number" min="0" step="0.01" id="qcCreditLimit" class="form-control" value="10000">
+                            <div class="form-text small text-muted">لامحدود کے لیے 0 لکھیں</div>
                         </div>
                     </div>
                 </div>

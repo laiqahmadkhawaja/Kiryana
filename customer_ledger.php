@@ -228,7 +228,7 @@ require_once __DIR__ . '/includes/sidebar.php';
             <h2 class="fw-bold text-danger mb-0"><?php echo format_currency($customer['current_balance']); ?></h2>
         </div>
         <div class="text-end">
-            <span class="badge bg-secondary p-2 mb-1 d-block">ادھار کی حد: <?php echo format_currency($customer['credit_limit']); ?></span>
+            <span class="badge bg-secondary p-2 mb-1 d-block">ادھار کی حد: <?php echo (float)$customer['credit_limit'] <= 0 ? 'لامحدود (Unlimited)' : format_currency($customer['credit_limit']); ?></span>
             <span class="small text-muted">ابتدائی بیلنس: <?php echo format_currency($customer['opening_balance']); ?></span>
         </div>
     </div>

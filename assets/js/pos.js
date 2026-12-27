@@ -600,7 +600,7 @@ function updateCustomerBadge() {
                     سابقہ بقایا کھاتہ: <span class="fw-bold text-danger">Rs. ${parseFloat(selectedCustomer.current_balance).toFixed(2)}</span>
                 </div>
                 <div class="text-end">
-                    ادھار کی حد: <span class="badge bg-secondary">Rs. ${parseFloat(selectedCustomer.credit_limit).toFixed(2)}</span>
+                    ادھار کی حد: <span class="badge bg-secondary">${parseFloat(selectedCustomer.credit_limit) <= 0 ? 'لامحدود (Unlimited)' : 'Rs. ' + parseFloat(selectedCustomer.credit_limit).toFixed(2)}</span>
                 </div>
             </div>
         `;

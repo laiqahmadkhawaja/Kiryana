@@ -217,7 +217,11 @@ require_once __DIR__ . '/includes/sidebar.php';
                                     </span>
                                 </td>
                                 <td class="text-end text-muted small">
-                                    <?php echo format_currency($c['credit_limit']); ?>
+                                    <?php if ((float)$c['credit_limit'] <= 0): ?>
+                                        <span class="badge bg-info-subtle text-info-emphasis">لامحدود (Unlimited)</span>
+                                    <?php else: ?>
+                                        <?php echo format_currency($c['credit_limit']); ?>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="text-end fw-bold <?php echo $c['current_balance'] > 0 ? 'text-danger fs-6' : 'text-success'; ?>">
                                     <?php echo format_currency($c['current_balance']); ?>
@@ -279,7 +283,8 @@ require_once __DIR__ . '/includes/sidebar.php';
                     <div class="row g-2 mb-3">
                         <div class="col-6">
                             <label class="form-label fw-bold small">ادھار کی حد (Credit Limit)</label>
-                            <input type="number" step="0.01" name="credit_limit" id="custLimit" class="form-control" value="10000.00">
+                            <input type="number" step="0.01" min="0" name="credit_limit" id="custLimit" class="form-control" value="10000.00">
+                            <div class="form-text small text-muted">لامحدود (Unlimited) کے لیے <strong>0</strong> لکھیں۔</div>
                         </div>
                         <div class="col-6">
                             <label class="form-label fw-bold small">ابتدائی سابقہ ادھار (اگر ہے)</label>
