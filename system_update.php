@@ -169,7 +169,75 @@ function apply_update_from_dir($source_root, $app_root, $preserve_db_config = tr
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $mode = $_POST['update_mode'] ?? '';
-    $preserve_db = isset($_POST['preserve_db_config']);
+    $preserve_db = isset($_POST['preserve_db_config']) && $_POST['preserve_db_config'] !== '0';
+
+    if ($mode === 'folder_batch') {
+        header('Content-Type: application/json');
+        $is_first = ($_POST['is_first'] ?? '0') === '1';
+        $is_last  = ($_POST['is_last'] ?? '0') === '1';
+        $backup_name = basename(trim($_POST['backup_name'] ?? ('pre_update_' . date('Ymd_His'))));
+        if (!preg_match('/^pre_update_[0-9_]+$/', $backup_name)) {
+            $backup_name = 'pre_update_' . date('Ymd_His');
+        }
+        $backup_dir = $app_root . DIRECTORY_SEPARATOR . 'backups' . DIRECTORY_SEPARATOR . $backup_name;
+        if ($is_first) {
+            ensure_dir($backup_dir);
+        }
+
+        $updated = 0;
+        $added = 0;
+        $skipped = 0;
+        $failed = 0;
+
+        $paths = $_POST['paths'] ?? [];
+        $files = $_FILES['files'] ?? null;
+
+        if ($files && is_array($files['tmp_name'])) {
+            foreach ($files['tmp_name'] as $idx => $tmp_path) {
+                $rel_norm = str_replace('\\', '/', ltrim((string)($paths[$idx] ?? ''), '/\\'));
+                if ($rel_norm === '' || is_protected_update_path($rel_norm, $preserve_db)) {
+                    $skipped++;
+                    continue;
+                }
+                if (($files['error'][$idx] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($tmp_path)) {
+                    $failed++;
+                    continue;
+                }
+                $dest_path = $app_root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel_norm);
+                ensure_dir(dirname($dest_path));
+                $existed = file_exists($dest_path);
+                if ($existed) {
+                    $bak_path = $backup_dir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel_norm);
+                    ensure_dir(dirname($bak_path));
+                    @copy($dest_path, $bak_path);
+                }
+                if (@copy($tmp_path, $dest_path)) {
+                    if ($existed) $updated++;
+                    else $added++;
+                } else {
+                    $failed++;
+                }
+            }
+        }
+
+        if ($is_last) {
+            $tot_u = (int)($_POST['total_updated'] ?? 0) + $updated;
+            $tot_a = (int)($_POST['total_added'] ?? 0) + $added;
+            set_setting('last_system_update', date('Y-m-d H:i:s'));
+            log_audit("System Update (Folder Picker)", "system", 0, "Updated: $tot_u, Added: $tot_a");
+        }
+
+        echo json_encode([
+            'success' => true,
+            'backup_name' => $backup_name,
+            'backup_dir' => $backup_dir,
+            'updated' => $updated,
+            'added' => $added,
+            'skipped' => $skipped,
+            'failed' => $failed
+        ]);
+        exit;
+    }
 
     if ($mode === 'zip') {
         if (!class_exists('ZipArchive')) {
@@ -343,32 +411,177 @@ require_once __DIR__ . '/includes/sidebar.php';
         </div>
     </div>
 
-    <!-- Option 2: Update via Local Folder Path -->
+    <!-- Option 2: Update via Local Folder Picker -->
     <div class="col-12 col-lg-6">
         <div class="card border-0 shadow-sm rounded-3 h-100">
             <div class="card-body p-4">
                 <h5 class="fw-bold text-success mb-2"><i class="bi bi-folder-check me-1"></i> طریقہ 2: لوکل فولڈر سے اپڈیٹ</h5>
-                <p class="text-muted small mb-3">اگر نئے سافٹ ویئر کا فولڈر کمپیوٹر یا USB میں موجود ہے تو اس کا پورا پاتھ (Path) درج کریں۔</p>
-                <form method="POST" onsubmit="return confirm('کیا آپ واقعی اس فولڈر سے سسٹم اپڈیٹ کرنا چاہتے ہیں؟');">
-                    <?php echo csrf_field(); ?>
-                    <input type="hidden" name="update_mode" value="folder">
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small">فولڈر کا پورا پاتھ (Folder Path) *</label>
-                        <input type="text" name="folder_path" class="form-control ltr-input" placeholder="C:\Users\...\Downloads\Kiryana-new" required>
+                <p class="text-muted small mb-3">کمپیوٹر یا USB سے براہِ راست نیا Kiryana فولڈر منتخب کریں (Choose Folder)۔</p>
+
+                <div class="mb-3">
+                    <label class="form-label fw-bold small">فولڈر منتخب کریں (Select Folder) *</label>
+                    <input type="file" id="folderPickerInput" webkitdirectory directory multiple class="form-control">
+                    <div id="folderPickerInfo" class="form-text small text-muted mt-1"></div>
+                </div>
+
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="preserveDbPicker" checked>
+                    <label class="form-check-label small fw-semibold" for="preserveDbPicker">
+                        موجودہ ڈیٹا بیس کنکشن محفوظ رکھیں (Preserve <code>config/db.php</code>)
+                    </label>
+                </div>
+
+                <div id="folderProgressWrap" class="mb-3 d-none">
+                    <div class="progress" style="height: 18px;">
+                        <div id="folderProgressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success fw-bold" style="width: 0%;">0%</div>
                     </div>
-                    <div class="form-check mb-3">
-                        <input class="form-check-input" type="checkbox" name="preserve_db_config" id="preserveDbFolder" checked>
-                        <label class="form-check-label small fw-semibold" for="preserveDbFolder">
-                            موجودہ ڈیٹا بیس کنکشن محفوظ رکھیں (Preserve <code>config/db.php</code>)
-                        </label>
-                    </div>
-                    <button type="submit" class="btn btn-success fw-bold px-4">
-                        <i class="bi bi-folder-symlink me-1"></i> فولڈر سے اپڈیٹ کریں
+                    <div id="folderProgressText" class="small text-muted mt-1">اپڈیٹ ہو رہا ہے...</div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <button type="button" id="btnStartFolderUpdate" onclick="startFolderPickerUpdate()" class="btn btn-success fw-bold px-4" disabled>
+                        <i class="bi bi-folder-symlink me-1"></i> منتخب فولڈر سے اپڈیٹ کریں
                     </button>
-                </form>
+                    <button type="button" class="btn btn-sm btn-link text-muted" data-bs-toggle="collapse" data-bs-target="#manualPathCollapse">
+                        یا دستی پاتھ (Path) درج کریں
+                    </button>
+                </div>
+
+                <div class="collapse mt-3 pt-3 border-top" id="manualPathCollapse">
+                    <form method="POST" onsubmit="return confirm('کیا آپ واقعی اس فولڈر سے سسٹم اپڈیٹ کرنا چاہتے ہیں؟');">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="update_mode" value="folder">
+                        <div class="mb-2">
+                            <label class="form-label fw-bold small">فولڈر کا پورا پاتھ (Folder Path)</label>
+                            <input type="text" name="folder_path" class="form-control form-control-sm ltr-input" placeholder="C:\Users\...\Downloads\Kiryana-new" required>
+                        </div>
+                        <input type="hidden" name="preserve_db_config" value="1">
+                        <button type="submit" class="btn btn-sm btn-outline-success fw-bold">پاتھ سے اپڈیٹ کریں</button>
+                    </form>
+                </div>
             </div>
         </div>
     </div>
 </div>
+
+<script>
+(function() {
+    const picker = document.getElementById('folderPickerInput');
+    const info = document.getElementById('folderPickerInfo');
+    const btn = document.getElementById('btnStartFolderUpdate');
+    if (!picker) return;
+
+    let selectedFiles = [];
+
+    function normalizeRelPaths(fileList) {
+        const raw = Array.from(fileList).map(f => ({
+            file: f,
+            rel: (f.webkitRelativePath || f.name).replace(/\\/g, '/')
+        }));
+        if (raw.length === 0) return [];
+        // Strip top-level selected folder name (e.g. "Kiryana-main/index.php" -> "index.php")
+        const firstSeg = raw[0].rel.split('/')[0];
+        const allShareRoot = firstSeg && raw.every(item => item.rel.startsWith(firstSeg + '/'));
+        let mapped = raw.map(item => ({
+            file: item.file,
+            rel: allShareRoot ? item.rel.slice(firstSeg.length + 1) : item.rel
+        }));
+        // Also handle GitHub-style single wrapper folder inside
+        const hasRootIndex = mapped.some(x => x.rel === 'index.php' || x.rel.startsWith('config/'));
+        if (!hasRootIndex && mapped.length > 0) {
+            const subSeg = mapped[0].rel.split('/')[0];
+            if (subSeg && mapped.every(x => x.rel.startsWith(subSeg + '/'))) {
+                mapped = mapped.map(x => ({ file: x.file, rel: x.rel.slice(subSeg.length + 1) }));
+            }
+        }
+        // Skip .git, .github, android, backups, database/*.db
+        return mapped.filter(x => {
+            if (!x.rel) return false;
+            if (/^(\.git|\.github|android|backups|uploads)\//.test(x.rel)) return false;
+            if (/^database\/.*\.db(-wal|-shm)?$/i.test(x.rel)) return false;
+            if (/\.log$/i.test(x.rel)) return false;
+            return true;
+        });
+    }
+
+    picker.addEventListener('change', function() {
+        selectedFiles = normalizeRelPaths(this.files);
+        const valid = selectedFiles.some(x => x.rel === 'index.php' || x.rel.startsWith('config/'));
+        if (selectedFiles.length === 0) {
+            info.className = 'form-text small text-muted mt-1';
+            info.innerText = '';
+            btn.disabled = true;
+        } else if (!valid) {
+            info.className = 'form-text small text-danger mt-1';
+            info.innerText = 'منتخب فولڈر میں Kiryana کی فائلیں (index.php / config) نہیں ملیں!';
+            btn.disabled = true;
+        } else {
+            info.className = 'form-text small text-success fw-semibold mt-1';
+            info.innerText = selectedFiles.length + ' فائلیں اپڈیٹ کے لیے تیار ہیں۔';
+            btn.disabled = false;
+        }
+    });
+
+    window.startFolderPickerUpdate = async function() {
+        if (!selectedFiles.length) return;
+        if (!confirm('کیا آپ واقعی منتخب فولڈر کی ' + selectedFiles.length + ' فائلوں سے سسٹم اپڈیٹ کرنا چاہتے ہیں؟')) return;
+
+        btn.disabled = true;
+        const wrap = document.getElementById('folderProgressWrap');
+        const bar = document.getElementById('folderProgressBar');
+        const txt = document.getElementById('folderProgressText');
+        wrap.classList.remove('d-none');
+
+        const csrfToken = <?php echo json_encode(csrf_token()); ?>;
+        const preserveDb = document.getElementById('preserveDbPicker').checked ? '1' : '0';
+        const batchSize = 15;
+        let backupName = '';
+        let totUpdated = 0, totAdded = 0, totSkipped = 0, totFailed = 0;
+
+        try {
+            for (let i = 0; i < selectedFiles.length; i += batchSize) {
+                const chunk = selectedFiles.slice(i, i + batchSize);
+                const fd = new FormData();
+                fd.append('csrf_token', csrfToken);
+                fd.append('update_mode', 'folder_batch');
+                fd.append('preserve_db_config', preserveDb);
+                fd.append('is_first', i === 0 ? '1' : '0');
+                fd.append('is_last', (i + batchSize >= selectedFiles.length) ? '1' : '0');
+                if (backupName) fd.append('backup_name', backupName);
+                fd.append('total_updated', String(totUpdated));
+                fd.append('total_added', String(totAdded));
+
+                chunk.forEach(item => {
+                    fd.append('paths[]', item.rel);
+                    fd.append('files[]', item.file, item.file.name);
+                });
+
+                const res = await fetch('system_update.php', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!data.success) throw new Error(data.message || 'Update failed');
+
+                backupName = data.backup_name || backupName;
+                totUpdated += data.updated || 0;
+                totAdded += data.added || 0;
+                totSkipped += data.skipped || 0;
+                totFailed += data.failed || 0;
+
+                const pct = Math.min(100, Math.round(((i + chunk.length) / selectedFiles.length) * 100));
+                bar.style.width = pct + '%';
+                bar.innerText = pct + '%';
+                txt.innerText = `اپلوڈ: ${Math.min(i + chunk.length, selectedFiles.length)} / ${selectedFiles.length}`;
+            }
+
+            txt.className = 'small text-success fw-bold mt-1';
+            txt.innerText = `اپڈیٹ مکمل! اپڈیٹ شدہ: ${totUpdated} | نئی: ${totAdded} | محفوظ: ${totSkipped} | ناکام: ${totFailed}`;
+            setTimeout(() => window.location.reload(), 1500);
+        } catch (err) {
+            txt.className = 'small text-danger fw-bold mt-1';
+            txt.innerText = 'خرابی: ' + err.message;
+            btn.disabled = false;
+        }
+    };
+})();
+</script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
