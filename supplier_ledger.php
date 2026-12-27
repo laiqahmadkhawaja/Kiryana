@@ -241,6 +241,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
+// Handle General Supplier Balance Adjustment (+ Credit / - Debit without touching Cash/Bank)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'supplier_adjustment') {
+    verify_csrf();
+    $adj_dir = ($_POST['adjust_dir'] ?? 'debit') === 'credit' ? 'credit' : 'debit';
+    $amount = round((float)($_POST['amount'] ?? 0), 2);
+    $notes = trim($_POST['notes'] ?? 'Manual supplier balance adjustment');
+    $ref_no = trim($_POST['ref_no'] ?? ('SADJ-' . date('Ymd-His')));
+
+    if ($amount <= 0) {
+        $err = "برائے مہربانی درست رقم درج کریں!";
+    } else {
+        $conn->begin_transaction();
+        try {
+            $user_id = (int)($_SESSION['user_id'] ?? 0);
+            $debit = $adj_dir === 'debit' ? $amount : 0.00;
+            $credit = $adj_dir === 'credit' ? $amount : 0.00;
+            $n_esc = db_escape($notes);
+            $r_esc = db_escape($ref_no);
+
+            $conn->query("INSERT INTO supplier_ledger (supplier_id, transaction_type, reference_no, debit, credit, balance_after, account_id, notes, created_by)
+                          VALUES ($supplier_id, 'adjustment', '$r_esc', $debit, $credit, 0.00, 0, '$n_esc', $user_id)");
+            $final_bal = recalculate_supplier_ledger($supplier_id);
+            log_audit("Supplier Balance Adjustment", "supplier_ledger", $conn->insert_id, "Supplier: $supplier_id, Type: $adj_dir, Amount: $amount, New Bal: $final_bal");
+
+            $conn->commit();
+            $msg = "سپلائر کھاتہ ایڈجسٹمنٹ (" . ($adj_dir === 'credit' ? '+' : '-') . format_currency($amount) . ") محفوظ ہو گئی!";
+            $supplier = db_fetch_one("SELECT * FROM suppliers WHERE id = $supplier_id");
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = "Error: " . $e->getMessage();
+        }
+    }
+}
+
 // Search & Filter for ledger
 $q_search = trim($_GET['q'] ?? '');
 $from_date = trim($_GET['from_date'] ?? '');
@@ -299,6 +333,9 @@ require_once __DIR__ . '/includes/sidebar.php';
         </button>
         <button class="btn btn-primary fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#bonusProfitModal">
             <i class="bi bi-graph-up-arrow me-1"></i> اسکیم / ایڈوانس منافع (Bonus Profit)
+        </button>
+        <button class="btn btn-warning fw-bold text-dark shadow-sm" data-bs-toggle="modal" data-bs-target="#suppAdjustModal">
+            <i class="bi bi-plus-slash-minus me-1"></i> بیلنس ایڈجسٹمنٹ (Adjustment)
         </button>
         <button onclick="printSection('report-print-area','سپلائر کھاتہ اسٹیٹمنٹ')" class="btn btn-outline-secondary">
             <i class="bi bi-printer me-1"></i> اسٹیٹمنٹ پرنٹ
@@ -453,6 +490,53 @@ require_once __DIR__ . '/includes/sidebar.php';
                     <?php endif; ?>
                 </tbody>
             </table>
+        </div>
+    </div>
+</div>
+
+<!-- Supplier Balance Adjustment Modal -->
+<div class="modal fade" id="suppAdjustModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-warning text-dark py-3">
+                <h5 class="modal-title fw-bold"><i class="bi bi-plus-slash-minus me-2"></i> سپلائر کھاتہ بیلنس ایڈجسٹمنٹ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="supplier_ledger.php?id=<?php echo $supplier_id; ?>">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="supplier_adjustment">
+                <div class="modal-body p-4">
+                    <div class="alert alert-light border small py-2 mb-3">
+                        سپلائر: <strong><?php echo htmlspecialchars($supplier['name']); ?></strong><br>
+                        موجودہ واجب الادا بقایا: <strong class="text-danger"><?php echo format_currency($supplier['current_balance']); ?></strong>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">ایڈجسٹمنٹ کی قسم (Type) *</label>
+                        <select name="adjust_dir" class="form-select" required>
+                            <option value="debit">(-) واجب الادا رقم میں کمی (Decrease Payable)</option>
+                            <option value="credit">(+) واجب الادا رقم میں اضافہ (Increase Payable)</option>
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">رقم (Amount) *</label>
+                            <input type="number" step="0.01" min="0.01" name="amount" class="form-control fw-bold" placeholder="0.00" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">حوالہ #</label>
+                            <input type="text" name="ref_no" class="form-control" value="SADJ-<?php echo date('Ymd-His'); ?>">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">وجہ / تفصیل *</label>
+                        <input type="text" name="notes" class="form-control" placeholder="مثلاً: ریٹ فرق، پرانا حساب درستگی..." required>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">منسوخ</button>
+                    <button type="submit" class="btn btn-warning fw-bold px-4">محفوظ کریں</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>

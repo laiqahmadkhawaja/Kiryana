@@ -154,6 +154,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
+// Handle Customer Balance Adjustment (+ Debit / - Credit without touching Cash/Bank)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'customer_adjustment') {
+    verify_csrf();
+    $adj_dir = ($_POST['adjust_dir'] ?? 'debit') === 'credit' ? 'credit' : 'debit';
+    $amount = round((float)($_POST['amount'] ?? 0), 2);
+    $notes = trim($_POST['notes'] ?? 'Manual khata balance adjustment');
+    $ref_no = trim($_POST['ref_no'] ?? ('CADJ-' . date('Ymd-His')));
+
+    if ($amount <= 0) {
+        $err = "برائے مہربانی درست رقم درج کریں!";
+    } else {
+        $conn->begin_transaction();
+        try {
+            $user_id = (int)($_SESSION['user_id'] ?? 0);
+            $debit = $adj_dir === 'debit' ? $amount : 0.00;
+            $credit = $adj_dir === 'credit' ? $amount : 0.00;
+            $n_esc = db_escape($notes);
+            $r_esc = db_escape($ref_no);
+
+            $conn->query("INSERT INTO customer_ledger (customer_id, transaction_type, reference_no, debit, credit, balance_after, account_id, notes, created_by)
+                          VALUES ($customer_id, 'adjustment', '$r_esc', $debit, $credit, 0.00, 0, '$n_esc', $user_id)");
+            $final_bal = recalculate_customer_ledger($customer_id);
+            log_audit("Customer Balance Adjustment", "customer_ledger", $conn->insert_id, "Customer: $customer_id, Type: $adj_dir, Amount: $amount, New Bal: $final_bal");
+
+            $conn->commit();
+            $msg = "گاہک کھاتہ ایڈجسٹمنٹ (" . ($adj_dir === 'debit' ? '+' : '-') . format_currency($amount) . ") محفوظ ہو گئی!";
+            $customer = db_fetch_one("SELECT * FROM customers WHERE id = $customer_id");
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = "Error: " . $e->getMessage();
+        }
+    }
+}
+
+// Handle Delete Customer Adjustment
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_customer_adjustment') {
+    verify_csrf();
+    $ledger_id = (int)($_POST['ledger_id'] ?? 0);
+    if ($ledger_id > 0) {
+        $conn->begin_transaction();
+        try {
+            $old = db_fetch_one("SELECT * FROM customer_ledger WHERE id = $ledger_id AND customer_id = $customer_id AND transaction_type = 'adjustment' FOR UPDATE");
+            if (!$old) {
+                throw new Exception("Adjustment entry not found!");
+            }
+            $conn->query("DELETE FROM customer_ledger WHERE id = $ledger_id");
+            $final_bal = recalculate_customer_ledger($customer_id);
+            log_audit("Delete Customer Adjustment", "customer_ledger", $ledger_id, "Customer: $customer_id, New Bal: $final_bal");
+            $conn->commit();
+            $msg = "ایڈجسٹمنٹ انٹری حذف کر کے گاہک کا کھاتہ بحال کر دیا گیا!";
+            $customer = db_fetch_one("SELECT * FROM customers WHERE id = $customer_id");
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = "Error: " . $e->getMessage();
+        }
+    }
+}
+
 // Search & Filter for ledger
 $q_search = trim($_GET['q'] ?? '');
 $from_date = trim($_GET['from_date'] ?? '');
@@ -209,9 +267,12 @@ require_once __DIR__ . '/includes/sidebar.php';
             قسم: <?php echo $customer['customer_type'] == 'wholesale' ? 'تھوک' : 'پرچون'; ?>
         </div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-success fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#custPaymentModal">
             <i class="bi bi-cash me-1"></i> ادائیگی وصول کریں (Receive Payment)
+        </button>
+        <button class="btn btn-warning fw-bold text-dark shadow-sm" data-bs-toggle="modal" data-bs-target="#custAdjustModal">
+            <i class="bi bi-plus-slash-minus me-1"></i> بیلنس ایڈجسٹمنٹ (Adjustment)
         </button>
         <button onclick="printSection('report-print-area','گاہک کھاتہ اسٹیٹمنٹ')" class="btn btn-outline-secondary">
             <i class="bi bi-printer me-1"></i> اسٹیٹمنٹ پرنٹ
@@ -309,6 +370,7 @@ require_once __DIR__ . '/includes/sidebar.php';
                                             if ($l['transaction_type'] === 'sale') echo '<span class="badge bg-danger-subtle text-danger me-1">سیل بل</span>';
                                             elseif ($l['transaction_type'] === 'payment') echo '<span class="badge bg-success-subtle text-success me-1">وصولی کیش</span>';
                                             elseif ($l['transaction_type'] === 'sale_return') echo '<span class="badge bg-info-subtle text-info me-1">واپسی کریڈٹ</span>';
+                                            elseif ($l['transaction_type'] === 'adjustment') echo '<span class="badge bg-warning text-dark me-1">ایڈجسٹمنٹ</span>';
                                             else echo '<span class="badge bg-secondary-subtle text-secondary me-1">ابتدائی</span>';
                                         ?>
                                         <code><?php echo htmlspecialchars($l['reference_no']); ?></code>
@@ -341,6 +403,15 @@ require_once __DIR__ . '/includes/sidebar.php';
                                                 </button>
                                             </form>
                                         </div>
+                                    <?php elseif ($l['transaction_type'] === 'adjustment'): ?>
+                                        <form method="POST" action="customer_ledger.php?id=<?php echo $customer_id; ?>" class="d-inline" onsubmit="return confirm('کیا آپ واقعی یہ ایڈجسٹمنٹ حذف کرنا چاہتے ہیں؟');">
+                                            <?php echo csrf_field(); ?>
+                                            <input type="hidden" name="action" value="delete_customer_adjustment">
+                                            <input type="hidden" name="ledger_id" value="<?php echo $l['id']; ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="حذف کریں (Delete)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
                                     <?php elseif ($l['transaction_type'] === 'sale' && $l['reference_id'] > 0): ?>
                                         <a href="sale_edit.php?id=<?php echo (int)$l['reference_id']; ?>" class="btn btn-sm btn-outline-secondary" title="بل دیکھیں / ترمیم کریں">
                                             <i class="bi bi-receipt"></i>
@@ -354,6 +425,53 @@ require_once __DIR__ . '/includes/sidebar.php';
                     <?php endif; ?>
                 </tbody>
             </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Customer Balance Adjustment -->
+<div class="modal fade" id="custAdjustModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-warning text-dark py-3">
+                <h5 class="modal-title fw-bold"><i class="bi bi-plus-slash-minus me-2"></i> گاہک کھاتہ بیلنس ایڈجسٹمنٹ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="customer_ledger.php?id=<?php echo $customer_id; ?>">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="customer_adjustment">
+                <div class="modal-body p-4">
+                    <div class="alert alert-light border small py-2 mb-3">
+                        گاہک: <strong><?php echo htmlspecialchars($customer['name']); ?></strong><br>
+                        موجودہ بقایا: <strong class="text-danger"><?php echo format_currency($customer['current_balance']); ?></strong>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">ایڈجسٹمنٹ کی قسم (Type) *</label>
+                        <select name="adjust_dir" class="form-select" required>
+                            <option value="debit">(+) ادھار / بقایا میں اضافہ (Increase Receivable)</option>
+                            <option value="credit">(-) ادھار / بقایا میں کمی / رعایت (Decrease Receivable)</option>
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">رقم (Amount) *</label>
+                            <input type="number" step="0.01" min="0.01" name="amount" class="form-control fw-bold" placeholder="0.00" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">حوالہ #</label>
+                            <input type="text" name="ref_no" class="form-control" value="CADJ-<?php echo date('Ymd-His'); ?>">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">وجہ / تفصیل *</label>
+                        <input type="text" name="notes" class="form-control" placeholder="مثلاً: پرانے حساب کی درستگی، رعایت..." required>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">منسوخ</button>
+                    <button type="submit" class="btn btn-warning fw-bold px-4">محفوظ کریں</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
