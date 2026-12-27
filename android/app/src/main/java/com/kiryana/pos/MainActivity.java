@@ -105,20 +105,10 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Fresh launch (app was completely closed): clear PHP session cookies & session files so login is required.
-        // If app is merely in Recents, onCreate() does not run again and session continues seamlessly.
         if (savedInstanceState == null) {
-            CookieManager.getInstance().removeAllCookies(null);
-            CookieManager.getInstance().flush();
-            File[] cacheFiles = getCacheDir().listFiles();
-            if (cacheFiles != null) {
-                for (File f : cacheFiles) {
-                    if (f.getName().startsWith("sess_")) {
-                        //noinspection ResultOfMethodCallIgnored
-                        f.delete();
-                    }
-                }
-            }
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.flush();
         }
 
         fileChooserLauncher = registerForActivityResult(
@@ -163,15 +153,7 @@ public class MainActivity extends AppCompatActivity {
                 if (swipeRefreshLayout != null && swipeRefreshLayout.isRefreshing()) {
                     swipeRefreshLayout.setRefreshing(false);
                 }
-                SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-                String mode = prefs.getString(KEY_APP_MODE, "offline");
-                if ("online".equals(mode) && !runningOfflineFallback && url != null && !url.startsWith(BASE_URL)) {
-                    long now = System.currentTimeMillis();
-                    if (now - lastSnapshotSyncMs > 180_000L && !isSyncing) {
-                        lastSnapshotSyncMs = now;
-                        new Thread(() -> syncWithLiveServer(false)).start();
-                    }
-                }
+                CookieManager.getInstance().flush();
             }
 
             @Override
@@ -256,6 +238,8 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.addJavascriptInterface(new AndroidBridge(), "KiryanaAndroid");
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
 
         webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
             String filename = URLUtil.guessFileName(url, contentDisposition, mimetype);
@@ -538,6 +522,36 @@ public class MainActivity extends AppCompatActivity {
                         .putString(KEY_SYNC_TOKEN, token.trim())
                         .apply();
             }
+        }
+
+        @JavascriptInterface
+        public String getPendingSyncJson() {
+            if (!ensureLocalPhpRunning(false)) {
+                return "{\"success\":false,\"items\":[]}";
+            }
+            String resp = httpGet(BASE_URL + "ajax/sync.php?action=get_pending", null, null);
+            return resp != null ? resp : "{\"success\":false,\"items\":[]}";
+        }
+
+        @JavascriptInterface
+        public void markSyncedJson(String resultJson) {
+            if (resultJson == null || resultJson.isEmpty()) return;
+            new Thread(() -> {
+                if (ensureLocalPhpRunning(false)) {
+                    httpPostJson(BASE_URL + "ajax/sync.php?action=mark_synced", resultJson, null, null);
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void saveOfflineSnapshot(String snapshotJson) {
+            if (snapshotJson == null || snapshotJson.isEmpty()) return;
+            new Thread(() -> {
+                if (ensureLocalPhpRunning(false)) {
+                    String res = httpPostJson(BASE_URL + "ajax/sync.php?action=import_snapshot", snapshotJson, null, null);
+                    appendLog("Snapshot imported to offline SQLite: " + (res != null ? res : "null"));
+                }
+            }).start();
         }
 
         @JavascriptInterface

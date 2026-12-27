@@ -119,6 +119,7 @@ setInterval(updateClock, 1000);
     // Show subtle loading bar + pill during fetch() data loading
     if (window.fetch) {
         const origFetch = window.fetch.bind(window);
+        window.__kiryanaOrigFetch = origFetch;
         let activeFetches = 0;
         let fetchTimer = null;
         window.fetch = function() {
@@ -146,10 +147,59 @@ setInterval(updateClock, 1000);
         };
     }
 })();
-// Send sync token to Android APK bridge for background offline <-> online sync
-if (window.KiryanaAndroid && typeof window.KiryanaAndroid.saveSyncToken === 'function') {
-    window.KiryanaAndroid.saveSyncToken(<?php echo json_encode(get_setting('sync_api_token', '')); ?>);
-}
+// Send sync token & run WebView-side offline <-> online sync (bypasses InfinityFree/host anti-bot JS)
+(function() {
+    const ka = window.KiryanaAndroid;
+    if (!ka) return;
+    if (typeof ka.saveSyncToken === 'function') {
+        ka.saveSyncToken(<?php echo json_encode(get_setting('sync_api_token', '')); ?>);
+    }
+
+    const isLocal = (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+    const isFallback = (typeof ka.isOfflineFallback === 'function') ? ka.isOfflineFallback() : false;
+    if (isLocal || isFallback || typeof ka.saveOfflineSnapshot !== 'function') return;
+
+    const bgFetch = window.__kiryanaOrigFetch || window.fetch.bind(window);
+    const now = Date.now();
+    const lastSync = parseInt(sessionStorage.getItem('kiryana_last_snap_ms') || '0', 10);
+
+    async function runWebViewSync() {
+        let pushed = false;
+        try {
+            if (typeof ka.getPendingSyncJson === 'function') {
+                const pendingRaw = ka.getPendingSyncJson();
+                const pendingObj = JSON.parse(pendingRaw || '{}');
+                if (pendingObj.items && pendingObj.items.length > 0) {
+                    const pushRes = await bgFetch('ajax/sync.php?action=push_batch', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ items: pendingObj.items })
+                    });
+                    const pushTxt = await pushRes.text();
+                    const pushJson = JSON.parse(pushTxt || '{}');
+                    if (pushJson.success && typeof ka.markSyncedJson === 'function') {
+                        ka.markSyncedJson(pushTxt);
+                        pushed = true;
+                    }
+                }
+            }
+        } catch (e) {}
+
+        if (pushed || (now - lastSync > 90000)) {
+            try {
+                const snapRes = await bgFetch('ajax/sync.php?action=export_snapshot');
+                const snapTxt = await snapRes.text();
+                const snapObj = JSON.parse(snapTxt || '{}');
+                if (snapObj.success) {
+                    ka.saveOfflineSnapshot(snapTxt);
+                    sessionStorage.setItem('kiryana_last_snap_ms', String(Date.now()));
+                }
+            } catch (e) {}
+        }
+    }
+
+    setTimeout(runWebViewSync, 800);
+})();
 </script>
 </body>
 </html>
