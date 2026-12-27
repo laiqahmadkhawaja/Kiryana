@@ -408,7 +408,8 @@ body {
     body * {
         visibility: hidden;
     }
-    #receipt-print-area, #receipt-print-area * {
+    #receipt-print-area, #receipt-print-area *,
+    #report-print-area, #report-print-area * {
         visibility: visible;
     }
     #receipt-print-area {

@@ -37,15 +37,19 @@ function printSection(containerId, title) {
   <style>
     /* Strip system chrome — show only report content */
     body { background:#fff !important; padding: 16px; margin:0; }
-    .no-print, .top-navbar, .sidebar, .app-wrapper > .sidebar { display:none !important; }
+    .no-print, .d-print-none, .top-navbar, .sidebar, .app-wrapper > .sidebar { display:none !important; }
     /* Make tables fit page width */
     .table { width: 100% !important; }
     /* Hide action buttons inside the printed section */
     .btn, button { display:none !important; }
+    @media print {
+      body, body * { visibility: visible !important; }
+      .no-print, .d-print-none, .btn, button { display: none !important; }
+    }
     @page { margin: 1.2cm; }
   </style>
 </head>
-<body>
+<body dir="${dir}">
   ${el.outerHTML}
   <script>
     // Auto-print as soon as all stylesheets have loaded
