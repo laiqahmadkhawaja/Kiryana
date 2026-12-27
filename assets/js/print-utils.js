@@ -24,8 +24,9 @@ function printSection(containerId, title) {
     // Current page language/direction so RTL Urdu still works
     const dir  = document.documentElement.getAttribute('dir')  || 'ltr';
     const lang = document.documentElement.getAttribute('lang') || 'en';
+    const printedAt = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
 
-    // Build a minimal clean page with just the report content
+    // Build a minimal clean Excel-like concise print page
     const html = `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
 <head>
@@ -35,21 +36,102 @@ function printSection(containerId, title) {
   ${styleLinks}
   ${styleBlocks}
   <style>
-    /* Strip system chrome — show only report content */
-    body { background:#fff !important; padding: 16px; margin:0; }
-    .no-print, .d-print-none, .top-navbar, .sidebar, .app-wrapper > .sidebar { display:none !important; }
-    /* Make tables fit page width */
-    .table { width: 100% !important; }
-    /* Hide action buttons inside the printed section */
-    .btn, button { display:none !important; }
+    /* Excel-like concise tabular print layout */
+    * { box-shadow: none !important; }
+    body, body[dir="rtl"] {
+      background: #fff !important;
+      color: #000 !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      font-size: 11px !important;
+      line-height: 1.25 !important;
+    }
+    .no-print, .d-print-none, .top-navbar, .sidebar, .app-wrapper > .sidebar, .btn, button, .alert {
+      display: none !important;
+    }
+    .print-meta-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2px solid #000;
+      padding-bottom: 4px;
+      margin-bottom: 8px;
+      font-size: 10px;
+      color: #333;
+    }
+    .card {
+      border: 1px solid #999 !important;
+      border-radius: 0 !important;
+      margin-bottom: 8px !important;
+      background: #fff !important;
+    }
+    .card-header, .card-body {
+      padding: 5px 8px !important;
+      background: #fff !important;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      margin: 0 0 2px 0 !important;
+      line-height: 1.25 !important;
+      color: #000 !important;
+    }
+    h2 { font-size: 14px !important; }
+    h3, h4 { font-size: 13px !important; }
+    h5, h6 { font-size: 11.5px !important; }
+    .mb-3, .mb-4 { margin-bottom: 6px !important; }
+    .p-3, .p-4 { padding: 6px 8px !important; }
+    .table-responsive { overflow: visible !important; }
+    .table, table {
+      width: 100% !important;
+      border-collapse: collapse !important;
+      font-size: 10.5px !important;
+      margin-bottom: 0 !important;
+    }
+    .table th, .table td, table th, table td,
+    body[dir="rtl"] .table th, body[dir="rtl"] .table td {
+      border: 1px solid #888 !important;
+      padding: 3px 6px !important;
+      line-height: 1.25 !important;
+      vertical-align: middle !important;
+      color: #000 !important;
+      background: transparent !important;
+      white-space: normal !important;
+    }
+    .table thead th, table thead th, body[dir="rtl"] .table thead th {
+      background-color: #e9ecef !important;
+      font-weight: 700 !important;
+      font-size: 10.5px !important;
+      border-bottom: 2px solid #333 !important;
+      padding: 4px 6px !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .table tbody tr:nth-child(even) td {
+      background-color: #f8f9fa !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .badge {
+      border: 1px solid #777 !important;
+      background: #f1f5f9 !important;
+      color: #000 !important;
+      padding: 1px 4px !important;
+      font-size: 9px !important;
+      font-weight: 600 !important;
+      border-radius: 2px !important;
+    }
+    code { color: #000 !important; font-size: 10px !important; }
     @media print {
       body, body * { visibility: visible !important; }
       .no-print, .d-print-none, .btn, button { display: none !important; }
     }
-    @page { margin: 1.2cm; }
+    @page { margin: 8mm 10mm; }
   </style>
 </head>
 <body dir="${dir}">
+  <div class="print-meta-bar">
+    <strong>${title || 'Report'}</strong>
+    <span>Printed: ${printedAt}</span>
+  </div>
   ${el.outerHTML}
   <script>
     // Auto-print as soon as all stylesheets have loaded
