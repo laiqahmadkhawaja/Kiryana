@@ -199,7 +199,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $suppliers = db_fetch_all("SELECT * FROM suppliers WHERE status = 'active' ORDER BY name ASC");
 $products = db_fetch_all("SELECT p.*, u.symbol AS unit_symbol FROM products p LEFT JOIN units u ON p.unit_id = u.id WHERE p.status = 'active' ORDER BY p.name_en ASC");
+$categories = db_fetch_all("SELECT id, name_en, name_ur FROM categories WHERE status = 'active' ORDER BY name_en ASC");
 $accounts = db_fetch_all("SELECT * FROM accounts WHERE status = 'active' ORDER BY account_type ASC");
+$default_acc_id = (int)get_setting('default_payment_account_id', 0);
+$has_default_acc = false;
+foreach ($accounts as $a_chk) {
+    if ((int)$a_chk['id'] === $default_acc_id) { $has_default_acc = true; break; }
+}
 
 require_once __DIR__ . '/includes/header.php';
 require_once __DIR__ . '/includes/sidebar.php';
@@ -257,7 +263,7 @@ require_once __DIR__ . '/includes/sidebar.php';
                     <label class="form-label fw-bold small">ادائیگی کا اکاؤنٹ (Account)</label>
                     <select name="payment_account_id" class="form-select">
                         <?php foreach ($accounts as $acc): ?>
-                            <?php $acc_sel = $edit_purchase ? ($edit_purchase['payment_account_id'] == $acc['id']) : ($acc['account_type'] == 'cash'); ?>
+                            <?php $acc_sel = $edit_purchase ? ($edit_purchase['payment_account_id'] == $acc['id']) : ($has_default_acc ? ((int)$acc['id'] === $default_acc_id) : ($acc['account_type'] == 'cash')); ?>
                             <option value="<?php echo $acc['id']; ?>" <?php echo $acc_sel ? 'selected' : ''; ?>>
                                 <?php echo htmlspecialchars($acc['account_name']); ?>
                             </option>
@@ -265,6 +271,32 @@ require_once __DIR__ . '/includes/sidebar.php';
                     </select>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- POS-style Quick Product Search & Grid -->
+    <div class="card border-0 shadow-sm rounded-3 mb-3">
+        <div class="card-body p-3">
+            <div class="row g-2 align-items-center mb-2">
+                <div class="col-12 col-md-6">
+                    <div class="input-group">
+                        <span class="input-group-text bg-primary text-white border-primary"><i class="bi bi-upc-scan"></i></span>
+                        <input type="text" id="purProductSearch" class="form-control border-primary" placeholder="بارکوڈ اسکین کریں یا پراڈکٹ نام / کوڈ تلاش کریں (F2)...">
+                        <button type="button" class="btn btn-outline-secondary" onclick="clearPurSearch()" title="Clear"><i class="bi bi-x-lg"></i></button>
+                    </div>
+                </div>
+                <div class="col-12 col-md-6">
+                    <div class="d-flex gap-1 overflow-auto pb-1" id="purCatPills">
+                        <button type="button" class="btn btn-sm btn-dark rounded-pill flex-shrink-0 pur-cat-btn active" onclick="filterPurCat(0, this)">تمام اشیاء</button>
+                        <?php foreach ($categories as $cat): ?>
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill flex-shrink-0 pur-cat-btn" onclick="filterPurCat(<?php echo $cat['id']; ?>, this)">
+                                <?php echo htmlspecialchars($cat['name_ur'] ?: $cat['name_en']); ?>
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+            <div id="purProductGrid" class="d-flex gap-2 overflow-auto pb-2" style="scrollbar-width: thin;"></div>
         </div>
     </div>
 
@@ -338,7 +370,7 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                     <div class="mt-3 text-end">
                         <button type="submit" class="btn btn-success btn-lg fw-bold px-5 shadow-sm">
-                            <i class="bi bi-check-circle-fill me-1"></i> خریداری محفوظ کریں (Save Purchase)
+                            <i class="bi bi-check-circle-fill me-1"></i> خریداری محفوظ کریں (Save / F4)
                         </button>
                     </div>
                 </div>
@@ -379,12 +411,12 @@ function addPurchaseRow(preset = null) {
         </td>
         <td>
             <div class="input-group input-group-sm">
-                <input type="number" step="0.01" min="0.01" name="items[${currentRow}][qty]" id="qty_${currentRow}" class="form-control fw-bold" value="${presetQty}" required oninput="calcRow(${currentRow})">
+                <input type="number" step="0.01" min="0.01" name="items[${currentRow}][qty]" id="qty_${currentRow}" class="form-control fw-bold" value="${presetQty}" required oninput="calcRow(${currentRow})" onkeydown="handlePurQtyKey(event, ${currentRow})">
                 <span class="input-group-text small" id="unit_${currentRow}">-</span>
             </div>
         </td>
         <td>
-            <input type="number" step="0.01" min="0" name="items[${currentRow}][unit_price]" id="cost_${currentRow}" class="form-control form-control-sm fw-semibold" value="${presetCost}" required oninput="calcRow(${currentRow})">
+            <input type="number" step="0.01" min="0" name="items[${currentRow}][unit_price]" id="cost_${currentRow}" class="form-control form-control-sm fw-semibold" value="${presetCost}" required oninput="calcRow(${currentRow})" onkeydown="handlePurCostKey(event, ${currentRow})">
         </td>
         <td class="text-end fw-bold">
             <span id="sub_${currentRow}">Rs. 0.00</span>
@@ -467,6 +499,153 @@ function showSupplierBalance() {
     }
 }
 
+// POS-style Quick Product Grid & Keyboard Flow
+let purActiveCat = 0;
+let purFilteredProducts = [];
+let purGridIdx = -1;
+
+function filterPurCat(catId, btnEl) {
+    purActiveCat = catId;
+    document.querySelectorAll('.pur-cat-btn').forEach(b => {
+        b.classList.remove('btn-dark', 'active');
+        b.classList.add('btn-outline-secondary');
+    });
+    if (btnEl) {
+        btnEl.classList.remove('btn-outline-secondary');
+        btnEl.classList.add('btn-dark', 'active');
+    }
+    renderPurGrid();
+}
+
+function clearPurSearch() {
+    const s = document.getElementById('purProductSearch');
+    if (s) { s.value = ''; s.focus(); }
+    renderPurGrid();
+}
+
+function renderPurGrid() {
+    const grid = document.getElementById('purProductGrid');
+    const searchEl = document.getElementById('purProductSearch');
+    if (!grid) return;
+    const q = (searchEl ? searchEl.value.trim().toLowerCase() : '');
+
+    purFilteredProducts = productsData.filter(p => {
+        if (purActiveCat > 0 && Number(p.category_id) !== Number(purActiveCat)) return false;
+        if (!q) return true;
+        return (p.name_ur && p.name_ur.toLowerCase().includes(q)) ||
+               (p.name_en && p.name_en.toLowerCase().includes(q)) ||
+               (p.code && p.code.toLowerCase().includes(q)) ||
+               (p.barcode && p.barcode.toLowerCase().includes(q));
+    }).slice(0, 30);
+
+    purGridIdx = purFilteredProducts.length > 0 ? 0 : -1;
+
+    if (purFilteredProducts.length === 0) {
+        grid.innerHTML = '<div class="text-muted small py-2 px-3">کوئی پراڈکٹ نہیں ملی</div>';
+        return;
+    }
+
+    grid.innerHTML = purFilteredProducts.map((p, idx) => `
+        <div class="product-pos-card shadow-sm flex-shrink-0 ${idx === purGridIdx ? 'pos-card-selected' : ''}"
+             style="min-width: 155px; max-width: 175px; padding: 8px 10px;"
+             data-pur-idx="${idx}" onclick="pickPurProduct(${idx})">
+            <div class="fw-bold small text-truncate">${p.name_ur || p.name_en}</div>
+            <div class="text-primary fw-bold small">خرید: Rs. ${parseFloat(p.purchase_price || 0).toFixed(2)}</div>
+            <div class="text-muted" style="font-size: 0.72rem;">اسٹاک: ${p.current_stock} ${p.unit_symbol || ''}</div>
+        </div>
+    `).join('');
+}
+
+function updatePurGridHighlight() {
+    const grid = document.getElementById('purProductGrid');
+    if (!grid) return;
+    grid.querySelectorAll('[data-pur-idx]').forEach((el, idx) => {
+        if (idx === purGridIdx) {
+            el.classList.add('pos-card-selected');
+            el.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+        } else {
+            el.classList.remove('pos-card-selected');
+        }
+    });
+}
+
+function pickPurProduct(idx) {
+    const p = purFilteredProducts[idx];
+    if (!p) return;
+
+    // 1. Check if product already exists in purchase table
+    for (let i = 1; i <= rowCount; i++) {
+        const sel = document.getElementById(`prod_${i}`);
+        if (sel && Number(sel.value) === Number(p.id)) {
+            const qtyEl = document.getElementById(`qty_${i}`);
+            if (qtyEl) {
+                qtyEl.value = (parseFloat(qtyEl.value) || 0) + 1;
+                calcRow(i);
+                qtyEl.focus();
+                try { qtyEl.select(); } catch (e) {}
+            }
+            return;
+        }
+    }
+
+    // 2. Reuse an empty row if present, else add new row
+    let targetRow = null;
+    for (let i = 1; i <= rowCount; i++) {
+        const sel = document.getElementById(`prod_${i}`);
+        if (sel && !sel.value) {
+            targetRow = i;
+            break;
+        }
+    }
+    if (!targetRow) {
+        addPurchaseRow();
+        targetRow = rowCount;
+    }
+
+    const selEl = document.getElementById(`prod_${targetRow}`);
+    if (selEl) {
+        if (typeof syncSearchableSelect === 'function') {
+            syncSearchableSelect(selEl, String(p.id));
+        } else {
+            selEl.value = String(p.id);
+        }
+        onProductSelect(targetRow, selEl);
+    }
+
+    setTimeout(() => {
+        const qtyEl = document.getElementById(`qty_${targetRow}`);
+        if (qtyEl) {
+            qtyEl.focus();
+            try { qtyEl.select(); } catch (e) {}
+        }
+    }, 20);
+}
+
+function handlePurQtyKey(e, rowId) {
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        calcRow(rowId);
+        const costEl = document.getElementById(`cost_${rowId}`);
+        if (costEl) {
+            costEl.focus();
+            try { costEl.select(); } catch (err) {}
+        }
+    }
+}
+
+function handlePurCostKey(e, rowId) {
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        calcRow(rowId);
+        const s = document.getElementById('purProductSearch');
+        if (s) {
+            s.value = '';
+            renderPurGrid();
+            s.focus();
+        }
+    }
+}
+
 // Add existing items in edit mode, or first empty row on load
 document.addEventListener("DOMContentLoaded", function() {
     if (Array.isArray(existingPurchaseItems) && existingPurchaseItems.length > 0) {
@@ -476,6 +655,54 @@ document.addEventListener("DOMContentLoaded", function() {
     } else {
         addPurchaseRow();
     }
+
+    renderPurGrid();
+
+    const pSearch = document.getElementById('purProductSearch');
+    if (pSearch) {
+        pSearch.addEventListener('input', renderPurGrid);
+        pSearch.addEventListener('keydown', function(e) {
+            const isRtl = document.body.getAttribute('dir') === 'rtl';
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                if (purFilteredProducts.length > 0) {
+                    e.preventDefault();
+                    purGridIdx = isRtl && e.key === 'ArrowLeft'
+                        ? Math.min(purFilteredProducts.length - 1, purGridIdx + 1)
+                        : (!isRtl && e.key === 'ArrowLeft' ? Math.max(0, purGridIdx - 1) : Math.min(purFilteredProducts.length - 1, purGridIdx + 1));
+                    updatePurGridHighlight();
+                }
+            } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                if (purFilteredProducts.length > 0) {
+                    e.preventDefault();
+                    purGridIdx = isRtl && e.key === 'ArrowRight'
+                        ? Math.max(0, purGridIdx - 1)
+                        : (!isRtl && e.key === 'ArrowRight' ? Math.min(purFilteredProducts.length - 1, purGridIdx + 1) : Math.max(0, purGridIdx - 1));
+                    updatePurGridHighlight();
+                }
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const q = this.value.trim();
+                const exactIdx = q ? purFilteredProducts.findIndex(p => p.barcode === q || p.code === q) : -1;
+                const idx = exactIdx >= 0 ? exactIdx : purGridIdx;
+                if (idx >= 0) {
+                    pickPurProduct(idx);
+                    this.value = '';
+                    renderPurGrid();
+                }
+            }
+        });
+    }
+
+    window.addEventListener('keydown', function(e) {
+        if (e.key === 'F2') {
+            e.preventDefault();
+            if (pSearch) { pSearch.focus(); try { pSearch.select(); } catch (err) {} }
+        } else if (e.key === 'F4') {
+            e.preventDefault();
+            const form = document.getElementById('purchaseForm');
+            if (form) form.requestSubmit();
+        }
+    });
 });
 </script>
 
