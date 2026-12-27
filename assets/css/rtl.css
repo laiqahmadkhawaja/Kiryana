@@ -85,13 +85,29 @@ body[dir="rtl"] .form-label {
 
 body[dir="rtl"] .form-control,
 body[dir="rtl"] .form-select {
-    line-height: 1.2;
-    padding-top: 7px;
-    padding-bottom: 7px;
+    line-height: 1.85 !important;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    height: auto;
+    min-height: calc(1.85em + 14px);
+}
+
+body[dir="rtl"] .form-control-sm,
+body[dir="rtl"] .form-select-sm {
+    line-height: 1.7 !important;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    min-height: calc(1.7em + 10px);
+}
+
+body[dir="rtl"] textarea.form-control {
+    line-height: 1.85 !important;
+    padding-top: 8px;
+    padding-bottom: 8px;
 }
 
 body[dir="rtl"] .input-group-text {
-    line-height: 1;
+    line-height: 1.4;
 }
 
 /* Keep numeric, amount, phone, and date inputs LTR in Urdu mode so cursor, decimals & backspace work naturally */
@@ -107,6 +123,7 @@ body[dir="rtl"] .amount-input {
     direction: ltr !important;
     text-align: left !important;
     unicode-bidi: plaintext;
+    line-height: 1.4 !important;
 }
 
 /* Badges */
@@ -162,7 +179,7 @@ body[dir="rtl"] .ts-wrapper.form-select .ts-control {
     direction: rtl;
     text-align: right;
     padding: 0.375rem 0.75rem 0.375rem 2.25rem;
-    line-height: 1.2;
+    line-height: 1.8 !important;
 }
 
 body[dir="rtl"] .ts-wrapper.form-select.ts-sm .ts-control {
