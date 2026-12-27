@@ -203,6 +203,7 @@ function addToCart(product) {
             price: price,
             retail_price: parseFloat(product.retail_price),
             wholesale_price: parseFloat(product.wholesale_price),
+            min_sale_price: parseFloat(product.min_sale_price) || 0,
             cost_price: parseFloat(product.purchase_price),
             qty: 1,
             unit_id: product.unit_id,
@@ -236,8 +237,17 @@ function renderCartTable() {
     tbody.innerHTML = cart.map((item, index) => `
         <tr>
             <td>
-                <div class="fw-bold small text-truncate" style="max-width: 140px;">${item.name}</div>
-                <div class="text-secondary fw-medium" style="font-size: 0.74rem;">${item.unit_symbol} | Rs. ${item.price.toFixed(2)}</div>
+                <div class="fw-bold small text-truncate" style="max-width: 145px;">${item.name}</div>
+                <div class="d-flex align-items-center gap-1 mt-1" style="font-size: 0.74rem;">
+                    <span class="text-secondary">${item.unit_symbol} | Rs.</span>
+                    <input type="number" step="0.01" min="${item.min_sale_price > 0 ? item.min_sale_price : 0}"
+                           class="form-control form-control-sm py-0 px-1 fw-semibold text-primary"
+                           style="width: 72px; min-height: 24px; font-size: 0.78rem;"
+                           value="${item.price}"
+                           onchange="setItemPrice(${index}, this.value, this)"
+                           title="ریٹ تبدیل کریں${item.min_sale_price > 0 ? ' (کم از کم: Rs. ' + item.min_sale_price.toFixed(2) + ')' : ''}">
+                </div>
+                ${item.min_sale_price > 0 ? `<div class="text-muted" style="font-size: 0.66rem;">کم از کم ریٹ: Rs. ${item.min_sale_price.toFixed(2)}</div>` : ''}
             </td>
             <td>
                 <div class="d-flex align-items-center">
@@ -287,6 +297,30 @@ function setQty(index, value) {
         cart[index].subtotal = (cart[index].qty * cart[index].price) - cart[index].discount;
         renderCartTable();
     }
+}
+
+// Change Unit Price in Real-Time (Enforce min_sale_price)
+function setItemPrice(index, value, inputEl = null) {
+    const item = cart[index];
+    if (!item) return;
+
+    const val = parseFloat(value);
+    if (isNaN(val) || val <= 0) {
+        showToast("برائے مہربانی درست قیمت درج کریں!", "error");
+        if (inputEl) inputEl.value = item.price;
+        return;
+    }
+
+    const minRate = parseFloat(item.min_sale_price) || 0;
+    if (minRate > 0 && val < minRate) {
+        showToast(`کم از کم ریٹ (Rs. ${minRate.toFixed(2)}) سے کم پر فروخت ممکن نہیں!`, "error");
+        if (inputEl) inputEl.value = item.price;
+        return;
+    }
+
+    item.price = Math.round(val * 100) / 100;
+    item.subtotal = (item.qty * item.price) - item.discount;
+    renderCartTable();
 }
 
 // Remove from cart

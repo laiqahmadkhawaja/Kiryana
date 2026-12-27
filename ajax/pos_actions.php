@@ -176,6 +176,13 @@ if ($action === 'save_sale') {
             $conv_factor = (float)($item['conversion_factor'] ?? 1);
             if ($conv_factor <= 0) $conv_factor = 1;
 
+            // Enforce minimum sale price from database
+            $prod_check = db_fetch_one("SELECT min_sale_price, name_en, name_ur FROM products WHERE id = $product_id");
+            if ($prod_check && (float)$prod_check['min_sale_price'] > 0 && $price < (float)$prod_check['min_sale_price']) {
+                $pname_disp = $prod_check['name_ur'] ?: $prod_check['name_en'];
+                throw new Exception("کم از کم ریٹ (" . format_currency($prod_check['min_sale_price']) . ") سے کم پر فروخت ممکن نہیں: $pname_disp");
+            }
+
             // Base unit quantity deduction from inventory
             $stock_deduct_qty = $qty * $conv_factor;
 
