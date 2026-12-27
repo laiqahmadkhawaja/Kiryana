@@ -72,6 +72,8 @@ public class MainActivity extends AppCompatActivity {
     private static final String BASE_URL = "http://127.0.0.1:" + PORT + "/";
     private static final String OTA_VERSION_URL = "https://github.com/laiqahmadkhawaja/Kiryana/releases/download/latest/version.json";
     private static final String OTA_ZIP_URL = "https://github.com/laiqahmadkhawaja/Kiryana/releases/download/latest/www-update.zip";
+    private static final String BACKUP_SUBDIR = "KiryanaPOS";
+    private static final String BACKUP_FILENAME = "kiryana_latest_backup.db";
 
     private WebView webView;
     private LinearLayout loadingLayout;
@@ -528,6 +530,9 @@ public class MainActivity extends AppCompatActivity {
             }
             phpBin.setExecutable(true);
 
+            // If this is a fresh install (dbFile missing/empty), try auto-restoring from persistent external backup
+            tryAutoRestoreDatabase(dbFile);
+
             ProcessBuilder pb = new ProcessBuilder(
                     phpBin.getAbsolutePath(),
                     "-d", "session.save_path=" + tmpDir.getAbsolutePath(),
@@ -621,6 +626,126 @@ public class MainActivity extends AppCompatActivity {
             PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter("KiryanaPOS-Receipt");
             printManager.print("KiryanaPOS-Receipt", adapter, new PrintAttributes.Builder().build());
         }
+    }
+
+    private void tryAutoRestoreDatabase(File dbFile) {
+        if (dbFile.exists() && dbFile.length() > 0) {
+            return;
+        }
+        try {
+            File extBackup = new File(
+                    new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), BACKUP_SUBDIR),
+                    BACKUP_FILENAME
+            );
+            if (extBackup.exists() && extBackup.canRead() && isValidSqliteFile(extBackup)) {
+                try (InputStream in = new FileInputStream(extBackup);
+                     OutputStream out = new FileOutputStream(dbFile)) {
+                    copyStream(in, out);
+                }
+                appendLog("Auto-restored database from " + extBackup.getAbsolutePath());
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Uri existingUri = findMediaStoreBackupUri();
+                if (existingUri != null) {
+                    try (InputStream in = getContentResolver().openInputStream(existingUri)) {
+                        if (in != null) {
+                            byte[] header = new byte[16];
+                            int n = in.read(header);
+                            String sig = new String(header, 0, Math.max(0, n), StandardCharsets.US_ASCII);
+                            if (n == 16 && sig.startsWith("SQLite format 3")) {
+                                try (OutputStream out = new FileOutputStream(dbFile)) {
+                                    out.write(header, 0, n);
+                                    copyStream(in, out);
+                                }
+                                appendLog("Auto-restored database from MediaStore backup");
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            appendLog("Auto-restore skipped: " + e.getMessage());
+        }
+    }
+
+    private boolean isValidSqliteFile(File file) {
+        if (file.length() < 16) return false;
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] header = new byte[16];
+            if (in.read(header) != 16) return false;
+            return new String(header, StandardCharsets.US_ASCII).startsWith("SQLite format 3");
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private Uri findMediaStoreBackupUri() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null;
+        String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_SUBDIR + "/";
+        String[] projection = { MediaStore.Downloads._ID };
+        String selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND " + MediaStore.Downloads.RELATIVE_PATH + "=?";
+        String[] args = { BACKUP_FILENAME, relPath };
+        try (android.database.Cursor cursor = getContentResolver().query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                long id = cursor.getLong(0);
+                return android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private void autoBackupDatabaseAsync() {
+        new Thread(() -> {
+            File dbFile = new File(getFilesDir(), "kiryana.db");
+            if (!dbFile.exists() || dbFile.length() == 0) return;
+
+            File phpBin = new File(getApplicationInfo().nativeLibraryDir, "libphp_cli.so");
+            if (phpBin.exists() && phpBin.canExecute()) {
+                try {
+                    Process p = new ProcessBuilder(
+                            phpBin.getAbsolutePath(),
+                            "-r",
+                            "try { $pdo = new PDO('sqlite:' . $argv[1]); $pdo->exec('PRAGMA busy_timeout = 2000; PRAGMA wal_checkpoint(TRUNCATE);'); } catch (Throwable $e) {}",
+                            dbFile.getAbsolutePath()
+                    ).start();
+                    p.waitFor();
+                } catch (Exception ignored) {}
+            }
+
+            try (InputStream in = new FileInputStream(dbFile)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Uri uri = findMediaStoreBackupUri();
+                    if (uri == null) {
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.Downloads.DISPLAY_NAME, BACKUP_FILENAME);
+                        values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+                        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_SUBDIR);
+                        uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    }
+                    if (uri != null) {
+                        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                            if (out != null) copyStream(in, out);
+                        }
+                    }
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), BACKUP_SUBDIR);
+                    if (!dir.exists()) dir.mkdirs();
+                    try (OutputStream out = new FileOutputStream(new File(dir, BACKUP_FILENAME), false)) {
+                        copyStream(in, out);
+                    }
+                }
+            } catch (Exception e) {
+                appendLog("Auto-backup error: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        autoBackupDatabaseAsync();
     }
 
     @Override

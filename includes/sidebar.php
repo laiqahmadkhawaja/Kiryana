@@ -148,6 +148,12 @@ $current_page = basename($_SERVER['PHP_SELF']);
                 <span><?php echo __('backup'); ?></span>
             </a>
         </li>
+        <li>
+            <a href="system_update.php" class="<?php echo $current_page == 'system_update.php' ? 'active' : ''; ?>">
+                <i class="bi bi-arrow-repeat"></i>
+                <span>سسٹم اپڈیٹ (Update)</span>
+            </a>
+        </li>
     </ul>
 </aside>
 <main class="main-content">

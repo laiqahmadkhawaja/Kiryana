@@ -149,6 +149,27 @@ jobs:
           cp version.json android/app/src/main/assets/www/ota_version.json
           (cd android/app/src/main/assets/www && zip -r "${GITHUB_WORKSPACE}/www-update.zip" .)
 
+      - name: Cache Consistent Android Signing Keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
+
+      - name: Ensure Consistent Debug Signing Keystore
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore ~/.android/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=KiryanaPOS,O=Kiryana,C=PK"
+          fi
+
       - name: Build Debug APK
         working-directory: android
         run: gradle assembleDebug --no-daemon

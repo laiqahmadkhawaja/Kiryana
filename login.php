@@ -102,12 +102,14 @@ $store_name = $lang === 'ur' ? get_setting('store_name_ur', 'المدینہ کر
             </div>
         <?php endif; ?>
 
+        <?php $is_demo_mode = (get_setting('client_setup_completed', '0') !== '1'); ?>
+
         <form method="POST" action="login.php">
             <div class="mb-3">
                 <label class="form-label fw-semibold small">Username / صارف نام</label>
                 <div class="input-group">
                     <span class="input-group-text bg-light"><i class="bi bi-person"></i></span>
-                    <input type="text" name="username" class="form-control" placeholder="admin or cashier" required autofocus id="loginUser">
+                    <input type="text" name="username" class="form-control" placeholder="<?php echo $is_demo_mode ? 'admin or cashier' : 'Username'; ?>" required autofocus id="loginUser">
                 </div>
             </div>
 
@@ -124,6 +126,7 @@ $store_name = $lang === 'ur' ? get_setting('store_name_ur', 'المدینہ کر
             </button>
         </form>
 
+        <?php if ($is_demo_mode): ?>
         <div class="border-top pt-3 text-center">
             <div class="small text-muted mb-2">Quick Demo Accounts / فوری ٹیسٹ لاگ ان:</div>
             <div class="d-flex gap-2 justify-content-center">
@@ -135,15 +138,18 @@ $store_name = $lang === 'ur' ? get_setting('store_name_ur', 'المدینہ کر
                 </button>
             </div>
         </div>
+        <?php endif; ?>
     </div>
 </div>
 
 <script src="assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+<?php if ($is_demo_mode): ?>
 <script>
 function fillCredentials(u, p) {
     document.getElementById('loginUser').value = u;
     document.getElementById('loginPass').value = p;
 }
 </script>
+<?php endif; ?>
 </body>
 </html>

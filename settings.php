@@ -145,5 +145,23 @@ require_once __DIR__ . '/includes/sidebar.php';
     </div>
 </div>
 
+<?php
+$client_setup_row = db_fetch_one("SELECT setting_value FROM settings WHERE setting_key = 'client_setup_completed' LIMIT 1");
+$client_setup_done = ($client_setup_row && $client_setup_row['setting_value'] === '1');
+if (!$client_setup_done):
+?>
+<div class="card border-warning shadow-sm rounded-3 mt-4">
+    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2 py-3 px-4">
+        <div>
+            <h6 class="fw-bold text-dark mb-1"><i class="bi bi-stars text-warning me-1"></i> نیو کلائنٹ سیٹ اپ (One-Time Client Setup)</h6>
+            <div class="text-muted small">نئے کلائنٹ کو دینے سے پہلے ڈیمو پروڈکٹس، اکاؤنٹس، کسٹمرز اور سپلائرز صاف کریں (صرف ایک بار دستیاب)۔</div>
+        </div>
+        <a href="client_setup.php" class="btn btn-outline-danger fw-bold">
+            <i class="bi bi-shield-lock me-1"></i> کلائنٹ سیٹ اپ کھولیں
+        </a>
+    </div>
+</div>
+<?php endif; ?>
+
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
 
