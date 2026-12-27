@@ -18,13 +18,13 @@ if (file_exists($ota_ver_file)) {
 $need_mig = false;
 if ($ota_commit !== '' && get_setting('last_migrated_commit', '') !== $ota_commit) {
     $need_mig = true;
-} elseif (get_setting('schema_mig_v5', '') !== '1') {
+} elseif (get_setting('schema_mig_v6', '') !== '1') {
     $need_mig = true;
 }
 if ($need_mig) {
     require_once __DIR__ . '/migrate.php';
     run_system_migrations();
-    set_setting('schema_mig_v5', '1');
+    set_setting('schema_mig_v6', '1');
     if ($ota_commit !== '') {
         set_setting('last_migrated_commit', $ota_commit);
     }

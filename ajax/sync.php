@@ -63,7 +63,7 @@ if ($action === 'import_snapshot') {
                 // Upsert settings without wiping local migration flags
                 foreach ($rows as $row) {
                     $k = $row['setting_key'] ?? '';
-                    if ($k === '' || $k === 'schema_mig_v5' || $k === 'last_migrated_commit') {
+                    if ($k === '' || strpos($k, 'schema_mig_') === 0 || $k === 'last_migrated_commit') {
                         continue;
                     }
                     set_setting($k, $row['setting_value'] ?? '');
