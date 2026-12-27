@@ -9,10 +9,11 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }, 4000);
 
-    // Initialize searchable select boxes
+    // Initialize searchable select boxes & disable browser autofill suggestions
     initSearchableSelects(document);
+    disableBrowserAutofill(document);
 
-    // Watch for dynamically added select boxes (e.g. purchase rows, modals)
+    // Watch for dynamically added select boxes & inputs (e.g. purchase rows, modals)
     const observer = new MutationObserver(function (mutations) {
         mutations.forEach(function (mutation) {
             mutation.addedNodes.forEach(function (node) {
@@ -22,6 +23,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     } else if (node.querySelectorAll) {
                         initSearchableSelects(node);
                     }
+                    disableBrowserAutofill(node);
                 }
             });
         });
@@ -41,9 +43,28 @@ document.addEventListener("DOMContentLoaded", function () {
 // Global auto-focus on first visible field whenever any Bootstrap modal opens
 document.addEventListener('shown.bs.modal', function (e) {
     if (e.target) {
+        disableBrowserAutofill(e.target);
         focusFirstField(e.target, false);
     }
 });
+
+// Disable Chrome/Edge "Saved info" & personal-info autofill popups on all forms/inputs
+function disableBrowserAutofill(root) {
+    const scope = root || document;
+    if (scope.tagName === 'FORM') {
+        scope.setAttribute('autocomplete', 'off');
+    }
+    if (scope.querySelectorAll) {
+        scope.querySelectorAll('form').forEach(function (f) {
+            f.setAttribute('autocomplete', 'off');
+        });
+        scope.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="password"]), textarea').forEach(function (el) {
+            el.setAttribute('autocomplete', 'one-time-code');
+            el.setAttribute('data-lpignore', 'true');
+            el.setAttribute('data-form-type', 'other');
+        });
+    }
+}
 
 function focusFirstField(container, preventScroll = false) {
     if (!container) return;
