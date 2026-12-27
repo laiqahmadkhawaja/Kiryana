@@ -53,7 +53,19 @@ if (!function_exists('kiryana_table_exists')) {
 
         // 2. Load ordered migration files from database/migrations/*.php
         $mig_dir = __DIR__ . '/../database/migrations';
-        $files = is_dir($mig_dir) ? (glob($mig_dir . '/*.php') ?: []) : [];
+        $files = [];
+        if (is_dir($mig_dir) && ($dh = @opendir($mig_dir))) {
+            while (($entry = readdir($dh)) !== false) {
+                if ($entry[0] === '.' || substr($entry, -4) !== '.php') {
+                    continue;
+                }
+                $full = $mig_dir . '/' . $entry;
+                if (is_file($full)) {
+                    $files[] = $full;
+                }
+            }
+            closedir($dh);
+        }
         sort($files, SORT_STRING);
 
         $ran = [];
