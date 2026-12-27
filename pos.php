@@ -106,11 +106,6 @@ require_once __DIR__ . '/includes/header.php';
 
         <!-- Cart Table -->
         <div class="cart-table-wrap">
-            <div id="emptyCartNotice" class="text-center text-muted py-5">
-                <i class="bi bi-cart3 fs-1 d-block text-secondary opacity-50"></i>
-                کوئی چیز منتخب نہیں کی گئی<br>
-                <small class="text-muted">بارکوڈ اسکین کریں یا پراڈکٹ پر کلک کریں</small>
-            </div>
             <table class="cart-table table table-hover">
                 <thead>
                     <tr>
@@ -124,6 +119,11 @@ require_once __DIR__ . '/includes/header.php';
                     <!-- Populated by pos.js -->
                 </tbody>
             </table>
+            <div id="emptyCartNotice" class="text-center text-muted py-5">
+                <i class="bi bi-cart3 fs-1 d-block text-secondary opacity-50"></i>
+                کوئی چیز منتخب نہیں کی گئی<br>
+                <small class="text-muted">بارکوڈ اسکین کریں یا پراڈکٹ پر کلک کریں</small>
+            </div>
         </div>
 
         <!-- Cart Totals & Fast Payment -->
