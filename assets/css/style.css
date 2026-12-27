@@ -327,11 +327,19 @@ body {
 }
 
 .cart-table-wrap {
-    flex-grow: 1;
-    overflow-y: auto;
+    flex: 1 0 auto;
+    min-height: 320px;
+    overflow-x: auto;
     border: 1px solid var(--card-border);
     border-radius: 8px;
-    margin: 12px 0;
+    margin: 8px 0 12px;
+    background: #ffffff;
+}
+
+@media (max-width: 992px) {
+    .cart-table-wrap {
+        min-height: 250px;
+    }
 }
 
 .cart-table {
