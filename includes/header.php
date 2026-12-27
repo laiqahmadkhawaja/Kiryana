@@ -76,15 +76,6 @@ $currency = get_setting('currency_symbol', 'Rs.');
 
     <!-- Right Controls -->
     <div class="d-flex align-items-center gap-1 gap-sm-2 flex-shrink-0">
-        <!-- Android Hybrid Server/Mode Switcher (shown only inside APK) -->
-        <button type="button" id="androidServerBtn" onclick="if(window.KiryanaAndroid && window.KiryanaAndroid.openServerSettings){window.KiryanaAndroid.openServerSettings();}" class="btn btn-outline-primary btn-sm d-none" title="سرور / آف لائن موڈ">
-            <i class="bi bi-hdd-network"></i>
-        </button>
-        <script>
-        if (window.KiryanaAndroid && typeof window.KiryanaAndroid.openServerSettings === 'function') {
-            document.getElementById('androidServerBtn').classList.remove('d-none');
-        }
-        </script>
         <!-- POS Quick Button -->
         <a href="pos.php" class="btn btn-success btn-sm fw-bold px-2 px-sm-3 shadow-sm d-flex align-items-center gap-1">
             <i class="bi bi-calculator"></i>

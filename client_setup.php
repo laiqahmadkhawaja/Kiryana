@@ -206,6 +206,23 @@ require_once __DIR__ . '/includes/sidebar.php';
                 </div>
             </div>
 
+            <div id="androidSetupModeCard" class="card border-primary bg-primary-subtle mb-4 d-none">
+                <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                        <h6 class="fw-bold text-primary mb-1"><i class="bi bi-hdd-network me-1"></i> موبائل ایپ موڈ و سرور سیٹنگز (Online / Offline Mode)</h6>
+                        <div class="small text-muted">یہاں سے ایک بار طے کریں کہ ایپ آن لائن لائیو سرور پر چلے گی یا آف لائن لوکل ڈیٹا بیس پر۔</div>
+                    </div>
+                    <button type="button" onclick="if(window.KiryanaAndroid && window.KiryanaAndroid.openServerSettings){window.KiryanaAndroid.openServerSettings();}" class="btn btn-primary fw-bold">
+                        <i class="bi bi-sliders me-1"></i> سرور / آف لائن موڈ سیٹ کریں
+                    </button>
+                </div>
+            </div>
+            <script>
+            if (window.KiryanaAndroid && typeof window.KiryanaAndroid.openServerSettings === 'function') {
+                document.getElementById('androidSetupModeCard').classList.remove('d-none');
+            }
+            </script>
+
             <form method="POST" action="client_setup.php" onsubmit="return confirm('کیا آپ واقعی تمام ڈیمو ڈیٹا صاف کر کے نئے کلائنٹ کے لیے سسٹم سیٹ اپ کرنا چاہتے ہیں؟ یہ عمل دوبارہ نہیں کھلے گا!');">
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="action" value="run_client_setup">

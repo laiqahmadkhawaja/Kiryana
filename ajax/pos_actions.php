@@ -259,6 +259,35 @@ if ($action === 'save_sale') {
         // Audit log
         log_audit("Sale Created", "sales", $sale_id, "Invoice: $invoice_no, Total: $grand_total, Paid: $paid_amount");
 
+        // Queue for Live Server sync when running on Android Offline SQLite
+        if ($conn instanceof SqliteMysqliConn) {
+            $client_uuid = 'sale_' . bin2hex(random_bytes(8)) . '_' . $sale_id;
+            $conn->query("UPDATE sales SET client_uuid = '" . db_escape($client_uuid) . "' WHERE id = $sale_id");
+            $sync_payload = json_encode([
+                'customer_id' => $customer_id,
+                'customer_name' => $customer_name,
+                'customer_type' => $customer_type,
+                'sale_type' => $sale_type,
+                'subtotal' => $subtotal,
+                'discount_amount' => $discount_amount,
+                'tax_amount' => $tax_amount,
+                'grand_total' => $grand_total,
+                'paid_amount' => $paid_amount,
+                'balance_amount' => $balance_amount,
+                'change_amount' => $change_amount,
+                'payment_account_id' => $payment_account_id,
+                'payment_method' => $payment_method,
+                'notes' => $notes,
+                'user_id' => $user_id,
+                'created_at' => date('Y-m-d H:i:s'),
+                'items' => $items,
+                'split_payments' => $split_payments,
+            ], JSON_UNESCAPED_UNICODE);
+            $payload_esc = db_escape($sync_payload);
+            $uuid_esc = db_escape($client_uuid);
+            $conn->query("INSERT INTO sync_queue (client_uuid, entity_type, payload_json, status) VALUES ('$uuid_esc', 'sale', '$payload_esc', 'pending')");
+        }
+
         // Commit transaction
         $conn->commit();
 

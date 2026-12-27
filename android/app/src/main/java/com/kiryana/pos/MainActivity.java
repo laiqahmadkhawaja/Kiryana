@@ -49,6 +49,7 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import org.json.JSONObject;
 
@@ -83,15 +84,21 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_APP_MODE = "app_mode";         // "offline" | "online"
     private static final String KEY_SERVER_URL = "server_url";     // e.g. "https://store.example.com/"
     private static final String KEY_AUTO_FALLBACK = "auto_fallback";
+    private static final String KEY_SYNC_TOKEN = "sync_token";
 
     private WebView webView;
+    private SwipeRefreshLayout swipeRefreshLayout;
+    private ProgressBar topProgressBar;
     private LinearLayout loadingLayout;
     private Process phpProcess;
     private PermissionRequest pendingWebPermissionRequest;
     private ValueCallback<Uri[]> fileUploadCallback;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
     private final StringBuilder phpLog = new StringBuilder();
-    private boolean runningOfflineFallback = false;
+    private volatile boolean runningOfflineFallback = false;
+    private volatile boolean isSyncing = false;
+    private volatile boolean reconnectMonitorRunning = false;
+    private volatile long lastSnapshotSyncMs = 0L;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -152,6 +159,22 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onPageFinished(WebView view, String url) {
+                if (swipeRefreshLayout != null && swipeRefreshLayout.isRefreshing()) {
+                    swipeRefreshLayout.setRefreshing(false);
+                }
+                SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                String mode = prefs.getString(KEY_APP_MODE, "offline");
+                if ("online".equals(mode) && !runningOfflineFallback && url != null && !url.startsWith(BASE_URL)) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastSnapshotSyncMs > 180_000L && !isSyncing) {
+                        lastSnapshotSyncMs = now;
+                        new Thread(() -> syncWithLiveServer(false)).start();
+                    }
+                }
+            }
+
+            @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
                     SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -171,6 +194,20 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                if (topProgressBar != null) {
+                    if (newProgress < 100) {
+                        if (topProgressBar.getVisibility() != View.VISIBLE) {
+                            topProgressBar.setVisibility(View.VISIBLE);
+                        }
+                        topProgressBar.setProgress(newProgress);
+                    } else {
+                        topProgressBar.setVisibility(View.GONE);
+                    }
+                }
+            }
+
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> {
@@ -230,9 +267,32 @@ public class MainActivity extends AppCompatActivity {
             new Thread(() -> saveFileToDownloads(url, cookies, finalName, mimetype)).start();
         });
 
-        root.addView(webView, new FrameLayout.LayoutParams(
+        swipeRefreshLayout = new SwipeRefreshLayout(this);
+        swipeRefreshLayout.setColorSchemeColors(0xFF16A34A, 0xFF0284C7);
+        swipeRefreshLayout.setOnChildScrollUpCallback((parent, child) -> webView != null && webView.getScrollY() > 0);
+        swipeRefreshLayout.setOnRefreshListener(() -> {
+            if (webView != null && webView.getVisibility() == View.VISIBLE) {
+                webView.reload();
+            } else {
+                swipeRefreshLayout.setRefreshing(false);
+            }
+        });
+        swipeRefreshLayout.addView(webView, new SwipeRefreshLayout.LayoutParams(
+                SwipeRefreshLayout.LayoutParams.MATCH_PARENT,
+                SwipeRefreshLayout.LayoutParams.MATCH_PARENT));
+
+        root.addView(swipeRefreshLayout, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+
+        topProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        topProgressBar.setMax(100);
+        topProgressBar.setVisibility(View.GONE);
+        topProgressBar.getProgressDrawable().setColorFilter(0xFF16A34A, android.graphics.PorterDuff.Mode.SRC_IN);
+        int barH = (int) (3 * getResources().getDisplayMetrics().density);
+        FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, barH, Gravity.TOP);
+        root.addView(topProgressBar, barParams);
 
         // Loading overlay: app logo centered with circular loading animation around it
         loadingLayout = new LinearLayout(this);
@@ -471,6 +531,21 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void saveSyncToken(String token) {
+            if (token != null && !token.trim().isEmpty()) {
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_SYNC_TOKEN, token.trim())
+                        .apply();
+            }
+        }
+
+        @JavascriptInterface
+        public void triggerSync() {
+            new Thread(() -> syncWithLiveServer(runningOfflineFallback)).start();
+        }
+
+        @JavascriptInterface
         public void exportSqliteBackup() {
             new Thread(() -> {
                 File dbFile = new File(getFilesDir(), "kiryana.db");
@@ -654,21 +729,14 @@ public class MainActivity extends AppCompatActivity {
         return baos.toByteArray();
     }
 
-    private void bootOfflineServer(boolean isFallback) {
-        runningOfflineFallback = isFallback;
+    private synchronized boolean ensureLocalPhpRunning(boolean allowOta) {
         try {
-            // If PHP server is already alive (e.g. switching back or fallback), reuse it
             if (phpProcess != null) {
                 try {
                     phpProcess.exitValue();
                 } catch (IllegalThreadStateException alive) {
                     if (waitForPort("127.0.0.1", PORT, 1500)) {
-                        runOnUiThread(() -> {
-                            loadingLayout.setVisibility(View.GONE);
-                            webView.setVisibility(View.VISIBLE);
-                            webView.loadUrl(BASE_URL);
-                        });
-                        return;
+                        return true;
                     }
                 }
             }
@@ -693,15 +761,14 @@ public class MainActivity extends AppCompatActivity {
                 prefs.edit().putLong("extracted_version", currentVersion).apply();
             }
 
-            if (!isFallback) {
+            if (allowOta) {
                 checkAndApplyOtaUpdate(wwwDir);
             }
 
             File phpBin = new File(getApplicationInfo().nativeLibraryDir, "libphp_cli.so");
             appendLog("PHP bin: " + phpBin.getAbsolutePath() + " exists=" + phpBin.exists() + " canExec=" + phpBin.canExecute());
             if (!phpBin.exists()) {
-                showErrorScreen("PHP binary missing in APK!");
-                return;
+                return false;
             }
             phpBin.setExecutable(true);
 
@@ -732,17 +799,166 @@ public class MainActivity extends AppCompatActivity {
                 } catch (IOException ignored) {}
             }).start();
 
-            if (waitForPort("127.0.0.1", PORT, 10000)) {
+            return waitForPort("127.0.0.1", PORT, 10000);
+        } catch (Exception e) {
+            appendLog("ensureLocalPhpRunning error: " + e.getMessage());
+            return false;
+        }
+    }
+
+    private void bootOfflineServer(boolean isFallback) {
+        runningOfflineFallback = isFallback;
+        if (ensureLocalPhpRunning(!isFallback)) {
+            runOnUiThread(() -> {
+                loadingLayout.setVisibility(View.GONE);
+                webView.setVisibility(View.VISIBLE);
+                webView.loadUrl(BASE_URL);
+            });
+            if (isFallback) {
+                startReconnectMonitor();
+            }
+        } else {
+            showErrorScreen("Failed to start local PHP server on port " + PORT);
+        }
+    }
+
+    private void startReconnectMonitor() {
+        if (reconnectMonitorRunning) return;
+        reconnectMonitorRunning = true;
+        new Thread(() -> {
+            try {
+                while (runningOfflineFallback && !isFinishing()) {
+                    Thread.sleep(15000);
+                    if (!runningOfflineFallback || isFinishing()) break;
+                    SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                    String serverUrl = prefs.getString(KEY_SERVER_URL, "").trim();
+                    if (!serverUrl.isEmpty() && isServerReachable(serverUrl, 2500)) {
+                        syncWithLiveServer(true);
+                        break;
+                    }
+                }
+            } catch (InterruptedException ignored) {
+            } finally {
+                reconnectMonitorRunning = false;
+            }
+        }).start();
+    }
+
+    private void syncWithLiveServer(boolean switchBackToOnlineIfSuccess) {
+        if (isSyncing) return;
+        isSyncing = true;
+        try {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String serverUrl = prefs.getString(KEY_SERVER_URL, "").trim();
+            if (serverUrl.isEmpty() || !isServerReachable(serverUrl, 2500)) {
+                return;
+            }
+            if (!ensureLocalPhpRunning(false)) {
+                return;
+            }
+
+            String syncToken = prefs.getString(KEY_SYNC_TOKEN, "");
+            String cookies = CookieManager.getInstance().getCookie(serverUrl);
+
+            // 1. Push pending offline transactions from local SQLite -> Live Server
+            String pendingResp = httpGet(BASE_URL + "ajax/sync.php?action=get_pending", null, null);
+            if (pendingResp != null) {
+                JSONObject pendingJson = new JSONObject(pendingResp);
+                org.json.JSONArray items = pendingJson.optJSONArray("items");
+                if (items != null && items.length() > 0) {
+                    JSONObject pushBody = new JSONObject();
+                    pushBody.put("items", items);
+                    String pushResp = httpPostJson(serverUrl + "ajax/sync.php?action=push_batch", pushBody.toString(), cookies, syncToken);
+                    if (pushResp != null) {
+                        JSONObject pushResJson = new JSONObject(pushResp);
+                        if (pushResJson.optBoolean("success", false)) {
+                            httpPostJson(BASE_URL + "ajax/sync.php?action=mark_synced", pushResp, null, null);
+                            int syncedCount = pushResJson.optJSONArray("synced_uuids") != null
+                                    ? pushResJson.optJSONArray("synced_uuids").length() : 0;
+                            if (syncedCount > 0) {
+                                runOnUiThread(() -> Toast.makeText(this,
+                                        syncedCount + " آف لائن بل لائیو سرور پر سنک ہو گئے!",
+                                        Toast.LENGTH_LONG).show());
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Pull fresh master snapshot from Live Server -> local SQLite cache
+            String snapResp = httpGet(serverUrl + "ajax/sync.php?action=export_snapshot", cookies, syncToken);
+            if (snapResp != null) {
+                JSONObject snapJson = new JSONObject(snapResp);
+                if (snapJson.optBoolean("success", false)) {
+                    httpPostJson(BASE_URL + "ajax/sync.php?action=import_snapshot", snapResp, null, null);
+                }
+            }
+
+            if (switchBackToOnlineIfSuccess && runningOfflineFallback) {
+                runningOfflineFallback = false;
                 runOnUiThread(() -> {
-                    loadingLayout.setVisibility(View.GONE);
-                    webView.setVisibility(View.VISIBLE);
-                    webView.loadUrl(BASE_URL);
+                    Toast.makeText(this, "انٹرنیٹ بحال — آن لائن سرور پر واپس جا رہے ہیں", Toast.LENGTH_SHORT).show();
+                    if (webView != null) {
+                        webView.loadUrl(serverUrl);
+                    }
                 });
-            } else {
-                showErrorScreen("Failed to start local PHP server on port " + PORT);
             }
         } catch (Exception e) {
-            showErrorScreen("Startup error: " + e.getMessage());
+            appendLog("syncWithLiveServer error: " + e.getMessage());
+        } finally {
+            isSyncing = false;
+        }
+    }
+
+    private String httpGet(String urlStr, String cookies, String syncToken) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(12000);
+            if (cookies != null && !cookies.isEmpty()) {
+                conn.setRequestProperty("Cookie", cookies);
+            }
+            if (syncToken != null && !syncToken.isEmpty()) {
+                conn.setRequestProperty("X-Sync-Token", syncToken);
+            }
+            if (conn.getResponseCode() != 200) return null;
+            try (InputStream is = conn.getInputStream()) {
+                return new String(readAllBytes(is), StandardCharsets.UTF_8);
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private String httpPostJson(String urlStr, String jsonBody, String cookies, String syncToken) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            if (cookies != null && !cookies.isEmpty()) {
+                conn.setRequestProperty("Cookie", cookies);
+            }
+            if (syncToken != null && !syncToken.isEmpty()) {
+                conn.setRequestProperty("X-Sync-Token", syncToken);
+            }
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+            }
+            if (conn.getResponseCode() != 200) return null;
+            try (InputStream is = conn.getInputStream()) {
+                return new String(readAllBytes(is), StandardCharsets.UTF_8);
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 

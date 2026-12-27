@@ -111,10 +111,45 @@ setInterval(updateClock, 1000);
         if (e.defaultPrevented) return;
         const form = e.target;
         if (form && form.tagName === 'FORM' && !form.hasAttribute('data-no-loader') && form.getAttribute('target') !== '_blank') {
+            loader.classList.remove('fetch-only');
             showLoader();
         }
     });
+
+    // Show subtle loading bar + pill during fetch() data loading
+    if (window.fetch) {
+        const origFetch = window.fetch.bind(window);
+        let activeFetches = 0;
+        let fetchTimer = null;
+        window.fetch = function() {
+            activeFetches++;
+            if (!loader.classList.contains('active') && !fetchTimer) {
+                fetchTimer = setTimeout(() => {
+                    fetchTimer = null;
+                    if (activeFetches > 0 && !loader.classList.contains('active')) {
+                        loader.classList.add('fetch-only', 'active');
+                    }
+                }, 120);
+            }
+            return origFetch.apply(this, arguments).finally(() => {
+                activeFetches = Math.max(0, activeFetches - 1);
+                if (activeFetches === 0) {
+                    if (fetchTimer) {
+                        clearTimeout(fetchTimer);
+                        fetchTimer = null;
+                    }
+                    if (loader.classList.contains('fetch-only')) {
+                        loader.classList.remove('active', 'fetch-only');
+                    }
+                }
+            });
+        };
+    }
 })();
+// Send sync token to Android APK bridge for background offline <-> online sync
+if (window.KiryanaAndroid && typeof window.KiryanaAndroid.saveSyncToken === 'function') {
+    window.KiryanaAndroid.saveSyncToken(<?php echo json_encode(get_setting('sync_api_token', '')); ?>);
+}
 </script>
 </body>
 </html>
