@@ -2,6 +2,7 @@ package com.kiryana.pos;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.AlertDialog;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -16,6 +17,7 @@ import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.provider.MediaStore;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -29,10 +31,14 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -72,8 +78,11 @@ public class MainActivity extends AppCompatActivity {
     private static final String BASE_URL = "http://127.0.0.1:" + PORT + "/";
     private static final String OTA_VERSION_URL = "https://github.com/laiqahmadkhawaja/Kiryana/releases/download/latest/version.json";
     private static final String OTA_ZIP_URL = "https://github.com/laiqahmadkhawaja/Kiryana/releases/download/latest/www-update.zip";
-    private static final String BACKUP_SUBDIR = "KiryanaPOS";
-    private static final String BACKUP_FILENAME = "kiryana_latest_backup.db";
+
+    private static final String PREFS_NAME = "kiryana_prefs";
+    private static final String KEY_APP_MODE = "app_mode";         // "offline" | "online"
+    private static final String KEY_SERVER_URL = "server_url";     // e.g. "https://store.example.com/"
+    private static final String KEY_AUTO_FALLBACK = "auto_fallback";
 
     private WebView webView;
     private LinearLayout loadingLayout;
@@ -82,6 +91,7 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> fileUploadCallback;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
     private final StringBuilder phpLog = new StringBuilder();
+    private boolean runningOfflineFallback = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -144,7 +154,18 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
-                    showErrorScreen("WebView Error: " + error.getDescription() + "\nURL: " + request.getUrl());
+                    SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                    String mode = prefs.getString(KEY_APP_MODE, "offline");
+                    boolean fallback = prefs.getBoolean(KEY_AUTO_FALLBACK, true);
+                    String reqUrl = request.getUrl() != null ? request.getUrl().toString() : "";
+
+                    // If online server failed mid-session and fallback is enabled, switch to offline automatically
+                    if ("online".equals(mode) && fallback && !reqUrl.startsWith(BASE_URL)) {
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "انٹرنیٹ منقطع — آف لائن موڈ شروع ہو رہا ہے", Toast.LENGTH_LONG).show());
+                        new Thread(() -> bootOfflineServer(true)).start();
+                        return;
+                    }
+                    showErrorScreen("WebView Error: " + error.getDescription() + "\nURL: " + reqUrl);
                 }
             }
         });
@@ -208,6 +229,7 @@ public class MainActivity extends AppCompatActivity {
             String cookies = CookieManager.getInstance().getCookie(url);
             new Thread(() -> saveFileToDownloads(url, cookies, finalName, mimetype)).start();
         });
+
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
@@ -217,7 +239,24 @@ public class MainActivity extends AppCompatActivity {
         loadingLayout.setOrientation(LinearLayout.VERTICAL);
         loadingLayout.setGravity(Gravity.CENTER);
         loadingLayout.setBackgroundColor(0xFFF8FAFC);
+        showLogoLoader();
 
+        root.addView(loadingLayout, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        setContentView(root);
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+        }
+
+        new Thread(this::bootHybridApp).start();
+    }
+
+    private void showLogoLoader() {
+        loadingLayout.removeAllViews();
+        loadingLayout.setGravity(Gravity.CENTER);
         float density = getResources().getDisplayMetrics().density;
         int ringSize = (int) (132 * density);
         int logoSize = (int) (84 * density);
@@ -236,18 +275,8 @@ public class MainActivity extends AppCompatActivity {
         logoRing.addView(logoImg, imgParams);
 
         loadingLayout.addView(logoRing, new LinearLayout.LayoutParams(ringSize, ringSize));
-
-        root.addView(loadingLayout, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-
-        setContentView(root);
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
-        }
-
-        new Thread(this::bootOfflineServer).start();
+        loadingLayout.setVisibility(View.VISIBLE);
+        webView.setVisibility(View.GONE);
     }
 
     @Override
@@ -261,10 +290,6 @@ public class MainActivity extends AppCompatActivity {
             }
             pendingWebPermissionRequest = null;
         }
-    }
-
-    private void setStatus(String text) {
-        // Intentionally silent: logo + spinner only
     }
 
     private void appendLog(String line) {
@@ -290,9 +315,10 @@ public class MainActivity extends AppCompatActivity {
             synchronized (phpLog) {
                 logs = phpLog.toString();
             }
-            String fullMsg = msg + exitInfo + "\n\n--- PHP Logs ---\n" + logs;
+            String fullMsg = msg + exitInfo + "\n\n--- Logs ---\n" + logs;
 
             loadingLayout.removeAllViews();
+            loadingLayout.setGravity(Gravity.TOP);
             loadingLayout.setVisibility(View.VISIBLE);
             webView.setVisibility(View.GONE);
 
@@ -309,82 +335,141 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void checkAndApplyOtaUpdate(File wwwDir) {
+    private void bootHybridApp() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        String mode = prefs.getString(KEY_APP_MODE, "offline");
+        String serverUrl = prefs.getString(KEY_SERVER_URL, "").trim();
+        boolean autoFallback = prefs.getBoolean(KEY_AUTO_FALLBACK, true);
+
+        if ("online".equals(mode) && !serverUrl.isEmpty()) {
+            if (isServerReachable(serverUrl, 3000)) {
+                runningOfflineFallback = false;
+                runOnUiThread(() -> {
+                    loadingLayout.setVisibility(View.GONE);
+                    webView.setVisibility(View.VISIBLE);
+                    webView.loadUrl(serverUrl);
+                });
+                return;
+            } else if (autoFallback) {
+                runOnUiThread(() -> Toast.makeText(this, "سرور دستیاب نہیں — آف لائن موڈ شروع ہو رہا ہے", Toast.LENGTH_LONG).show());
+                bootOfflineServer(true);
+                return;
+            } else {
+                showErrorScreen("Online server unreachable:\n" + serverUrl + "\n\nCheck internet or enable Offline Fallback in Server Settings.");
+                return;
+            }
+        }
+
+        bootOfflineServer(false);
+    }
+
+    private boolean isServerReachable(String rawUrl, int timeoutMs) {
         try {
-            String localCommit = "";
-            File localVerFile = new File(wwwDir, "ota_version.json");
-            if (localVerFile.exists()) {
-                try (FileInputStream fis = new FileInputStream(localVerFile)) {
-                    byte[] data = readAllBytes(fis);
-                    JSONObject obj = new JSONObject(new String(data, StandardCharsets.UTF_8));
-                    localCommit = obj.optString("commit", "");
-                }
-            }
-
-            HttpURLConnection conn = (HttpURLConnection) new URL(OTA_VERSION_URL).openConnection();
-            conn.setConnectTimeout(2500);
-            conn.setReadTimeout(2500);
+            HttpURLConnection conn = (HttpURLConnection) new URL(rawUrl).openConnection();
+            conn.setRequestMethod("HEAD");
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
             conn.setInstanceFollowRedirects(true);
-            if (conn.getResponseCode() != 200) {
-                conn.disconnect();
-                return;
-            }
-
-            String remoteJson;
-            try (InputStream is = conn.getInputStream()) {
-                remoteJson = new String(readAllBytes(is), StandardCharsets.UTF_8);
-            }
+            int code = conn.getResponseCode();
             conn.disconnect();
-
-            JSONObject remoteObj = new JSONObject(remoteJson);
-            String remoteCommit = remoteObj.optString("commit", "");
-            if (remoteCommit.isEmpty() || remoteCommit.equals(localCommit)) {
-                return;
-            }
-
-            setStatus("نئی اپڈیٹ ڈاؤن لوڈ ہو رہی ہے...\nDownloading Update (" + remoteCommit.substring(0, Math.min(7, remoteCommit.length())) + ")...");
-
-            HttpURLConnection zipConn = (HttpURLConnection) new URL(OTA_ZIP_URL).openConnection();
-            zipConn.setConnectTimeout(5000);
-            zipConn.setReadTimeout(20000);
-            zipConn.setInstanceFollowRedirects(true);
-            if (zipConn.getResponseCode() != 200) {
-                zipConn.disconnect();
-                return;
-            }
-
-            String canonicalDest = wwwDir.getCanonicalPath() + File.separator;
-            try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(zipConn.getInputStream()))) {
-                ZipEntry entry;
-                byte[] buf = new byte[8192];
-                while ((entry = zis.getNextEntry()) != null) {
-                    File outFile = new File(wwwDir, entry.getName());
-                    if (!outFile.getCanonicalPath().startsWith(canonicalDest)) {
-                        continue; // Skip unsafe paths
-                    }
-                    if (entry.isDirectory()) {
-                        outFile.mkdirs();
-                    } else {
-                        File parent = outFile.getParentFile();
-                        if (parent != null && !parent.exists()) parent.mkdirs();
-                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                            int len;
-                            while ((len = zis.read(buf)) > 0) {
-                                fos.write(buf, 0, len);
-                            }
-                        }
-                    }
-                    zis.closeEntry();
-                }
-            }
-            zipConn.disconnect();
-            appendLog("OTA updated to " + remoteCommit);
+            return code >= 200 && code < 500;
         } catch (Exception e) {
-            appendLog("OTA skipped (offline or unavailable): " + e.getMessage());
+            appendLog("Online check failed: " + e.getMessage());
+            return false;
         }
     }
 
+    private void showServerSettingsDialog() {
+        runOnUiThread(() -> {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String curMode = prefs.getString(KEY_APP_MODE, "offline");
+            String curUrl = prefs.getString(KEY_SERVER_URL, "");
+            boolean curFallback = prefs.getBoolean(KEY_AUTO_FALLBACK, true);
+
+            LinearLayout layout = new LinearLayout(this);
+            layout.setOrientation(LinearLayout.VERTICAL);
+            int pad = (int) (20 * getResources().getDisplayMetrics().density);
+            layout.setPadding(pad, pad, pad, pad);
+
+            RadioGroup rg = new RadioGroup(this);
+            RadioButton rbOffline = new RadioButton(this);
+            rbOffline.setText("آف لائن موڈ (Offline - Phone SQLite)");
+            rbOffline.setId(View.generateViewId());
+
+            RadioButton rbOnline = new RadioButton(this);
+            rbOnline.setText("آن لائن سرور موڈ (Online Live Server)");
+            rbOnline.setId(View.generateViewId());
+
+            rg.addView(rbOffline);
+            rg.addView(rbOnline);
+            if ("online".equals(curMode)) {
+                rbOnline.setChecked(true);
+            } else {
+                rbOffline.setChecked(true);
+            }
+            layout.addView(rg);
+
+            TextView lbl = new TextView(this);
+            lbl.setText("سرور URL (صرف آن لائن موڈ کے لیے):");
+            lbl.setPadding(0, 18, 0, 6);
+            layout.addView(lbl);
+
+            EditText urlInput = new EditText(this);
+            urlInput.setHint("https://store.yourdomain.com/");
+            urlInput.setText(curUrl);
+            urlInput.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
+            urlInput.setSingleLine(true);
+            layout.addView(urlInput);
+
+            CheckBox cbFallback = new CheckBox(this);
+            cbFallback.setText("انٹرنیٹ نہ ہونے پر خودکار آف لائن موڈ چلائیں (Auto Offline Fallback)");
+            cbFallback.setChecked(curFallback);
+            cbFallback.setPadding(0, 14, 0, 0);
+            layout.addView(cbFallback);
+
+            new AlertDialog.Builder(this)
+                    .setTitle("ایپ موڈ و سرور سیٹنگز (Hybrid Mode)")
+                    .setView(layout)
+                    .setPositiveButton("محفوظ کریں اور ری لوڈ", (d, w) -> {
+                        String chosenMode = rbOnline.isChecked() ? "online" : "offline";
+                        String enteredUrl = urlInput.getText().toString().trim();
+                        if ("online".equals(chosenMode)) {
+                            if (enteredUrl.isEmpty()) {
+                                Toast.makeText(this, "برائے مہربانی سرور URL درج کریں!", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            if (!enteredUrl.startsWith("http://") && !enteredUrl.startsWith("https://")) {
+                                enteredUrl = "https://" + enteredUrl;
+                            }
+                            if (!enteredUrl.endsWith("/")) {
+                                enteredUrl += "/";
+                            }
+                        }
+                        prefs.edit()
+                                .putString(KEY_APP_MODE, chosenMode)
+                                .putString(KEY_SERVER_URL, enteredUrl)
+                                .putBoolean(KEY_AUTO_FALLBACK, cbFallback.isChecked())
+                                .apply();
+
+                        showLogoLoader();
+                        new Thread(this::bootHybridApp).start();
+                    })
+                    .setNegativeButton("منسوخ", null)
+                    .show();
+        });
+    }
+
     public class AndroidBridge {
+        @JavascriptInterface
+        public void openServerSettings() {
+            showServerSettingsDialog();
+        }
+
+        @JavascriptInterface
+        public boolean isOfflineFallback() {
+            return runningOfflineFallback;
+        }
+
         @JavascriptInterface
         public void exportSqliteBackup() {
             new Thread(() -> {
@@ -486,6 +571,79 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void checkAndApplyOtaUpdate(File wwwDir) {
+        try {
+            String localCommit = "";
+            File localVerFile = new File(wwwDir, "ota_version.json");
+            if (localVerFile.exists()) {
+                try (FileInputStream fis = new FileInputStream(localVerFile)) {
+                    byte[] data = readAllBytes(fis);
+                    JSONObject obj = new JSONObject(new String(data, StandardCharsets.UTF_8));
+                    localCommit = obj.optString("commit", "");
+                }
+            }
+
+            HttpURLConnection conn = (HttpURLConnection) new URL(OTA_VERSION_URL).openConnection();
+            conn.setConnectTimeout(2500);
+            conn.setReadTimeout(2500);
+            conn.setInstanceFollowRedirects(true);
+            if (conn.getResponseCode() != 200) {
+                conn.disconnect();
+                return;
+            }
+
+            String remoteJson;
+            try (InputStream is = conn.getInputStream()) {
+                remoteJson = new String(readAllBytes(is), StandardCharsets.UTF_8);
+            }
+            conn.disconnect();
+
+            JSONObject remoteObj = new JSONObject(remoteJson);
+            String remoteCommit = remoteObj.optString("commit", "");
+            if (remoteCommit.isEmpty() || remoteCommit.equals(localCommit)) {
+                return;
+            }
+
+            HttpURLConnection zipConn = (HttpURLConnection) new URL(OTA_ZIP_URL).openConnection();
+            zipConn.setConnectTimeout(5000);
+            zipConn.setReadTimeout(20000);
+            zipConn.setInstanceFollowRedirects(true);
+            if (zipConn.getResponseCode() != 200) {
+                zipConn.disconnect();
+                return;
+            }
+
+            String canonicalDest = wwwDir.getCanonicalPath() + File.separator;
+            try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(zipConn.getInputStream()))) {
+                ZipEntry entry;
+                byte[] buf = new byte[8192];
+                while ((entry = zis.getNextEntry()) != null) {
+                    File outFile = new File(wwwDir, entry.getName());
+                    if (!outFile.getCanonicalPath().startsWith(canonicalDest)) {
+                        continue;
+                    }
+                    if (entry.isDirectory()) {
+                        outFile.mkdirs();
+                    } else {
+                        File parent = outFile.getParentFile();
+                        if (parent != null && !parent.exists()) parent.mkdirs();
+                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                            int len;
+                            while ((len = zis.read(buf)) > 0) {
+                                fos.write(buf, 0, len);
+                            }
+                        }
+                    }
+                    zis.closeEntry();
+                }
+            }
+            zipConn.disconnect();
+            appendLog("OTA updated to " + remoteCommit);
+        } catch (Exception e) {
+            appendLog("OTA skipped (offline or unavailable): " + e.getMessage());
+        }
+    }
+
     private byte[] readAllBytes(InputStream is) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
@@ -496,13 +654,30 @@ public class MainActivity extends AppCompatActivity {
         return baos.toByteArray();
     }
 
-    private void bootOfflineServer() {
+    private void bootOfflineServer(boolean isFallback) {
+        runningOfflineFallback = isFallback;
         try {
+            // If PHP server is already alive (e.g. switching back or fallback), reuse it
+            if (phpProcess != null) {
+                try {
+                    phpProcess.exitValue();
+                } catch (IllegalThreadStateException alive) {
+                    if (waitForPort("127.0.0.1", PORT, 1500)) {
+                        runOnUiThread(() -> {
+                            loadingLayout.setVisibility(View.GONE);
+                            webView.setVisibility(View.VISIBLE);
+                            webView.loadUrl(BASE_URL);
+                        });
+                        return;
+                    }
+                }
+            }
+
             File wwwDir = new File(getFilesDir(), "www");
             File dbFile = new File(getFilesDir(), "kiryana.db");
             File tmpDir = getCacheDir();
 
-            SharedPreferences prefs = getSharedPreferences("kiryana_prefs", MODE_PRIVATE);
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             long currentVersion = 1;
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -518,9 +693,9 @@ public class MainActivity extends AppCompatActivity {
                 prefs.edit().putLong("extracted_version", currentVersion).apply();
             }
 
-            // Check for OTA code updates from GitHub Release (fast timeout if offline)
-            checkAndApplyOtaUpdate(wwwDir);
-            setStatus("Kiryana POS شروع ہو رہا ہے...\nStarting Offline Server...");
+            if (!isFallback) {
+                checkAndApplyOtaUpdate(wwwDir);
+            }
 
             File phpBin = new File(getApplicationInfo().nativeLibraryDir, "libphp_cli.so");
             appendLog("PHP bin: " + phpBin.getAbsolutePath() + " exists=" + phpBin.exists() + " canExec=" + phpBin.canExecute());
@@ -529,9 +704,6 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             phpBin.setExecutable(true);
-
-            // If this is a fresh install (dbFile missing/empty), try auto-restoring from persistent external backup
-            tryAutoRestoreDatabase(dbFile);
 
             ProcessBuilder pb = new ProcessBuilder(
                     phpBin.getAbsolutePath(),
@@ -626,126 +798,6 @@ public class MainActivity extends AppCompatActivity {
             PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter("KiryanaPOS-Receipt");
             printManager.print("KiryanaPOS-Receipt", adapter, new PrintAttributes.Builder().build());
         }
-    }
-
-    private void tryAutoRestoreDatabase(File dbFile) {
-        if (dbFile.exists() && dbFile.length() > 0) {
-            return;
-        }
-        try {
-            File extBackup = new File(
-                    new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), BACKUP_SUBDIR),
-                    BACKUP_FILENAME
-            );
-            if (extBackup.exists() && extBackup.canRead() && isValidSqliteFile(extBackup)) {
-                try (InputStream in = new FileInputStream(extBackup);
-                     OutputStream out = new FileOutputStream(dbFile)) {
-                    copyStream(in, out);
-                }
-                appendLog("Auto-restored database from " + extBackup.getAbsolutePath());
-                return;
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                Uri existingUri = findMediaStoreBackupUri();
-                if (existingUri != null) {
-                    try (InputStream in = getContentResolver().openInputStream(existingUri)) {
-                        if (in != null) {
-                            byte[] header = new byte[16];
-                            int n = in.read(header);
-                            String sig = new String(header, 0, Math.max(0, n), StandardCharsets.US_ASCII);
-                            if (n == 16 && sig.startsWith("SQLite format 3")) {
-                                try (OutputStream out = new FileOutputStream(dbFile)) {
-                                    out.write(header, 0, n);
-                                    copyStream(in, out);
-                                }
-                                appendLog("Auto-restored database from MediaStore backup");
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            appendLog("Auto-restore skipped: " + e.getMessage());
-        }
-    }
-
-    private boolean isValidSqliteFile(File file) {
-        if (file.length() < 16) return false;
-        try (InputStream in = new FileInputStream(file)) {
-            byte[] header = new byte[16];
-            if (in.read(header) != 16) return false;
-            return new String(header, StandardCharsets.US_ASCII).startsWith("SQLite format 3");
-        } catch (IOException e) {
-            return false;
-        }
-    }
-
-    private Uri findMediaStoreBackupUri() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null;
-        String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_SUBDIR + "/";
-        String[] projection = { MediaStore.Downloads._ID };
-        String selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND " + MediaStore.Downloads.RELATIVE_PATH + "=?";
-        String[] args = { BACKUP_FILENAME, relPath };
-        try (android.database.Cursor cursor = getContentResolver().query(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                long id = cursor.getLong(0);
-                return android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
-            }
-        } catch (Exception ignored) {}
-        return null;
-    }
-
-    private void autoBackupDatabaseAsync() {
-        new Thread(() -> {
-            File dbFile = new File(getFilesDir(), "kiryana.db");
-            if (!dbFile.exists() || dbFile.length() == 0) return;
-
-            File phpBin = new File(getApplicationInfo().nativeLibraryDir, "libphp_cli.so");
-            if (phpBin.exists() && phpBin.canExecute()) {
-                try {
-                    Process p = new ProcessBuilder(
-                            phpBin.getAbsolutePath(),
-                            "-r",
-                            "try { $pdo = new PDO('sqlite:' . $argv[1]); $pdo->exec('PRAGMA busy_timeout = 2000; PRAGMA wal_checkpoint(TRUNCATE);'); } catch (Throwable $e) {}",
-                            dbFile.getAbsolutePath()
-                    ).start();
-                    p.waitFor();
-                } catch (Exception ignored) {}
-            }
-
-            try (InputStream in = new FileInputStream(dbFile)) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    Uri uri = findMediaStoreBackupUri();
-                    if (uri == null) {
-                        ContentValues values = new ContentValues();
-                        values.put(MediaStore.Downloads.DISPLAY_NAME, BACKUP_FILENAME);
-                        values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
-                        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + BACKUP_SUBDIR);
-                        uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                    }
-                    if (uri != null) {
-                        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                            if (out != null) copyStream(in, out);
-                        }
-                    }
-                } else {
-                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), BACKUP_SUBDIR);
-                    if (!dir.exists()) dir.mkdirs();
-                    try (OutputStream out = new FileOutputStream(new File(dir, BACKUP_FILENAME), false)) {
-                        copyStream(in, out);
-                    }
-                }
-            } catch (Exception e) {
-                appendLog("Auto-backup error: " + e.getMessage());
-            }
-        }).start();
-    }
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        autoBackupDatabaseAsync();
     }
 
     @Override

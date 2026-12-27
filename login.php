@@ -139,10 +139,20 @@ $store_name = $lang === 'ur' ? get_setting('store_name_ur', 'المدینہ کر
             </div>
         </div>
         <?php endif; ?>
+        <div id="androidServerWrap" class="text-center mt-2 d-none">
+            <button type="button" onclick="if(window.KiryanaAndroid && window.KiryanaAndroid.openServerSettings){window.KiryanaAndroid.openServerSettings();}" class="btn btn-sm btn-outline-primary w-100">
+                <i class="bi bi-hdd-network me-1"></i> سرور / آف لائن موڈ سیٹنگز (Server / Mode)
+            </button>
+        </div>
     </div>
 </div>
 
 <script src="assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+<script>
+if (window.KiryanaAndroid && typeof window.KiryanaAndroid.openServerSettings === 'function') {
+    document.getElementById('androidServerWrap').classList.remove('d-none');
+}
+</script>
 <?php if ($is_demo_mode): ?>
 <script>
 function fillCredentials(u, p) {
