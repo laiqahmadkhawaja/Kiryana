@@ -178,7 +178,7 @@ require_once __DIR__ . '/includes/header.php';
 
 <!-- Complete Checkout Modal -->
 <div class="modal fade" id="checkoutModal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content shadow-lg border-0">
             <div class="modal-header bg-success text-white py-3">
                 <h5 class="modal-title fw-bold"><i class="bi bi-cash-coin me-2"></i> ادائیگی و بل کی تکمیل (Payment)</h5>

@@ -167,7 +167,7 @@ function initSearchableSelect(selectEl) {
     if (isSmall) ts.wrapper.classList.add('ts-sm');
     if (isLarge) ts.wrapper.classList.add('ts-lg');
 
-    // Prevent dropdown from inheriting narrow table cell width when attached to body
+    // Prevent dropdown from inheriting narrow table cell width or overflowing viewport bottom
     ts.on('dropdown_open', function (dropdown) {
         const rect = ts.control.getBoundingClientRect();
         dropdown.style.minWidth = Math.max(rect.width, 220) + 'px';
@@ -175,10 +175,16 @@ function initSearchableSelect(selectEl) {
             dropdown.setAttribute('dir', 'rtl');
         }
         const content = dropdown.querySelector('.ts-dropdown-content');
-        if (content && !content.dataset.scrollBound) {
-            content.dataset.scrollBound = '1';
-            content.addEventListener('wheel', function (ev) { ev.stopPropagation(); }, { passive: true });
-            content.addEventListener('touchmove', function (ev) { ev.stopPropagation(); }, { passive: true });
+        if (content) {
+            const spaceBelow = window.innerHeight - rect.bottom - 12;
+            const maxH = Math.max(120, Math.min(220, spaceBelow));
+            content.style.setProperty('max-height', maxH + 'px', 'important');
+            content.style.setProperty('overflow-y', 'auto', 'important');
+            if (!content.dataset.scrollBound) {
+                content.dataset.scrollBound = '1';
+                content.addEventListener('wheel', function (ev) { ev.stopPropagation(); }, { passive: true });
+                content.addEventListener('touchmove', function (ev) { ev.stopPropagation(); }, { passive: true });
+            }
         }
     });
 }
