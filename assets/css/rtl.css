@@ -93,6 +93,11 @@ body[dir="rtl"] .form-select {
     min-height: 40px;
 }
 
+body[dir="rtl"] .form-select {
+    background-position: left 0.75rem center !important;
+    padding: 7px 12px 7px 2.25rem !important;
+}
+
 body[dir="rtl"] .form-control-sm,
 body[dir="rtl"] .form-select-sm {
     font-family: 'Noto Naskh Arabic', 'Inter', 'Segoe UI', Tahoma, Arial, sans-serif !important;
@@ -100,6 +105,11 @@ body[dir="rtl"] .form-select-sm {
     line-height: 1.35 !important;
     padding: 5px 10px !important;
     min-height: 33px;
+}
+
+body[dir="rtl"] .form-select-sm {
+    background-position: left 0.5rem center !important;
+    padding: 5px 10px 5px 2rem !important;
 }
 
 body[dir="rtl"] textarea.form-control {
