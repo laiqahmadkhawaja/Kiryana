@@ -5,6 +5,8 @@ let customersList = [];
 let categoriesList = [];
 let selectedCustomer = null;
 let currentPricingTier = 'retail'; // 'retail' or 'wholesale'
+let currentGridProducts = [];
+let highlightedGridIndex = -1;
 
 document.addEventListener("DOMContentLoaded", function () {
     initPOS();
@@ -19,13 +21,36 @@ function initPOS() {
     if (searchInput) {
         searchInput.focus();
 
-        // Barcode scanner or fast typing listener
+        // Barcode scanner, fast typing, and arrow-key product grid navigation
         searchInput.addEventListener('keydown', function (e) {
+            if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                if (currentGridProducts.length > 0) {
+                    e.preventDefault();
+                    moveGridSelection(e.key);
+                }
+                return;
+            }
             if (e.key === 'Enter') {
                 e.preventDefault();
                 const query = this.value.trim();
+                // If user navigated with arrow keys or has a highlighted card, check exact barcode first
                 if (query) {
+                    const exact = currentGridProducts.find(p => p.barcode === query || p.code === query);
+                    if (exact) {
+                        addToCart(exact);
+                        this.value = '';
+                        searchProducts('');
+                        return;
+                    }
+                    if (highlightedGridIndex >= 0 && currentGridProducts[highlightedGridIndex]) {
+                        addToCart(currentGridProducts[highlightedGridIndex]);
+                        this.value = '';
+                        searchProducts('');
+                        return;
+                    }
                     handleBarcodeInput(query);
+                } else if (highlightedGridIndex >= 0 && currentGridProducts[highlightedGridIndex]) {
+                    addToCart(currentGridProducts[highlightedGridIndex]);
                 }
             }
         });
@@ -76,6 +101,12 @@ function initPOS() {
     const cashTendered = document.getElementById('cashTenderedInput');
     if (cashTendered) {
         cashTendered.addEventListener('input', calculateChange);
+        cashTendered.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                triggerCheckout();
+            }
+        });
     }
 
     // Modal Payment Method change listener (Block credit for walk-in)
@@ -112,6 +143,14 @@ function setupHotkeys() {
                 }
             } else {
                 triggerCheckout();
+            }
+        } else if (e.key === 'F6') {
+            e.preventDefault();
+            const tendered = document.getElementById('cashTenderedInput');
+            if (tendered) {
+                tendered.scrollIntoView({ block: 'nearest' });
+                tendered.focus();
+                try { tendered.select(); } catch (err) {}
             }
         } else if (e.key === 'F8') {
             e.preventDefault();
@@ -170,13 +209,16 @@ function renderProductGrid(products) {
     const grid = document.getElementById('posProductGrid');
     if (!grid) return;
 
-    if (products.length === 0) {
+    currentGridProducts = products || [];
+    highlightedGridIndex = currentGridProducts.length > 0 ? 0 : -1;
+
+    if (currentGridProducts.length === 0) {
         grid.innerHTML = `<div class="col-12 text-center text-muted py-5"><i class="bi bi-search fs-2"></i><br>کوئی پراڈکٹ نہیں ملی</div>`;
         return;
     }
 
-    grid.innerHTML = products.map(p => `
-        <div class="product-pos-card shadow-sm" onclick="addToCart(${JSON.stringify(p).replace(/"/g, '&quot;')})">
+    grid.innerHTML = currentGridProducts.map((p, idx) => `
+        <div class="product-pos-card shadow-sm ${idx === highlightedGridIndex ? 'pos-card-selected' : ''}" data-grid-index="${idx}" onclick="selectGridProduct(${idx})">
             <div class="pos-card-name" title="${p.name}">${p.name}</div>
             <div class="pos-card-price">Rs. ${parseFloat(p.current_price).toFixed(2)}</div>
             <div class="pos-card-stock">
@@ -186,13 +228,66 @@ function renderProductGrid(products) {
     `).join('');
 }
 
+function selectGridProduct(idx) {
+    if (currentGridProducts[idx]) {
+        highlightedGridIndex = idx;
+        updateGridHighlight();
+        addToCart(currentGridProducts[idx]);
+    }
+}
+
+function getGridColumnCount() {
+    const grid = document.getElementById('posProductGrid');
+    if (!grid) return 1;
+    const cols = getComputedStyle(grid).gridTemplateColumns.trim();
+    if (!cols) return 1;
+    return cols.split(/\s+/).length || 1;
+}
+
+function moveGridSelection(key) {
+    if (!currentGridProducts.length) return;
+    if (highlightedGridIndex < 0) highlightedGridIndex = 0;
+
+    const cols = getGridColumnCount();
+    const isRtl = document.body.getAttribute('dir') === 'rtl';
+    let next = highlightedGridIndex;
+
+    if (key === 'ArrowDown') {
+        next = Math.min(currentGridProducts.length - 1, highlightedGridIndex + cols);
+    } else if (key === 'ArrowUp') {
+        next = Math.max(0, highlightedGridIndex - cols);
+    } else if (key === 'ArrowRight') {
+        next = isRtl ? Math.max(0, highlightedGridIndex - 1) : Math.min(currentGridProducts.length - 1, highlightedGridIndex + 1);
+    } else if (key === 'ArrowLeft') {
+        next = isRtl ? Math.min(currentGridProducts.length - 1, highlightedGridIndex + 1) : Math.max(0, highlightedGridIndex - 1);
+    }
+
+    highlightedGridIndex = next;
+    updateGridHighlight();
+}
+
+function updateGridHighlight() {
+    const grid = document.getElementById('posProductGrid');
+    if (!grid) return;
+    grid.querySelectorAll('.product-pos-card').forEach((card, idx) => {
+        if (idx === highlightedGridIndex) {
+            card.classList.add('pos-card-selected');
+            card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        } else {
+            card.classList.remove('pos-card-selected');
+        }
+    });
+}
+
 // Add Item to Cart
 function addToCart(product) {
     const existingIndex = cart.findIndex(item => item.product_id === product.id);
+    let targetIndex;
 
     if (existingIndex > -1) {
         cart[existingIndex].qty += 1;
         cart[existingIndex].subtotal = (cart[existingIndex].qty * cart[existingIndex].price) - cart[existingIndex].discount;
+        targetIndex = existingIndex;
     } else {
         const price = parseFloat(product.current_price);
         cart.push({
@@ -213,10 +308,24 @@ function addToCart(product) {
             discount: 0,
             subtotal: price
         });
+        targetIndex = cart.length - 1;
     }
 
     renderCartTable();
     playBeep();
+    focusCartField(targetIndex, 'qty');
+}
+
+function focusCartField(index, type) {
+    setTimeout(() => {
+        const cls = type === 'rate' ? '.rate-input' : '.qty-input';
+        const el = document.querySelector(`#cartTableBody ${cls}[data-index="${index}"]`);
+        if (el) {
+            el.scrollIntoView({ block: 'nearest' });
+            el.focus();
+            try { el.select(); } catch (err) {}
+        }
+    }, 10);
 }
 
 // Render Cart Table
@@ -241,10 +350,12 @@ function renderCartTable() {
                 <div class="d-flex align-items-center gap-1 mt-1" style="font-size: 0.74rem;">
                     <span class="text-secondary">${item.unit_symbol} | Rs.</span>
                     <input type="number" step="0.01" min="${item.min_sale_price > 0 ? item.min_sale_price : 0}"
-                           class="form-control form-control-sm py-1 px-2 fw-bold text-primary"
+                           data-index="${index}"
+                           class="form-control form-control-sm py-1 px-2 fw-bold text-primary rate-input"
                            style="width: 92px; min-height: 28px; font-size: 0.88rem;"
                            value="${item.price}"
                            onchange="setItemPrice(${index}, this.value, this)"
+                           onkeydown="handleRateKeydown(event, ${index})"
                            title="ریٹ تبدیل کریں${item.min_sale_price > 0 ? ' (کم از کم: Rs. ' + item.min_sale_price.toFixed(2) + ')' : ''}">
                 </div>
                 ${item.min_sale_price > 0 ? `<div class="text-muted" style="font-size: 0.66rem;">کم از کم ریٹ: Rs. ${item.min_sale_price.toFixed(2)}</div>` : ''}
@@ -252,8 +363,8 @@ function renderCartTable() {
             <td>
                 <div class="d-flex align-items-center">
                     <button class="btn btn-sm btn-outline-secondary px-1 py-0 me-1" onclick="changeQty(${index}, -1)" aria-label="Decrease quantity">-</button>
-                    <input type="number" step="${item.allow_decimal ? '0.05' : '1'}" min="0.01" class="form-control form-control-sm qty-input" 
-                           value="${item.qty}" onchange="setQty(${index}, this.value)" aria-label="Quantity">
+                    <input type="number" step="${item.allow_decimal ? '0.05' : '1'}" min="0.01" data-index="${index}" class="form-control form-control-sm qty-input" 
+                           value="${item.qty}" onchange="setQty(${index}, this.value)" onkeydown="handleQtyKeydown(event, ${index})" aria-label="Quantity">
                     <button class="btn btn-sm btn-outline-secondary px-1 py-0 ms-1" onclick="changeQty(${index}, 1)" aria-label="Increase quantity">+</button>
                 </div>
             </td>
@@ -286,41 +397,71 @@ function changeQty(index, delta) {
 }
 
 // Set Exact Quantity (e.g. 0.250 kg)
-function setQty(index, value) {
+function setQty(index, value, keepFocus = false) {
     const val = parseFloat(value);
     if (isNaN(val) || val <= 0) {
         removeFromCart(index);
-        return;
+        return false;
     }
     if (cart[index]) {
         cart[index].qty = val;
         cart[index].subtotal = (cart[index].qty * cart[index].price) - cart[index].discount;
         renderCartTable();
+        if (keepFocus === 'rate') {
+            focusCartField(index, 'rate');
+        }
+        return true;
+    }
+    return false;
+}
+
+function handleQtyKeydown(e, index) {
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        setQty(index, e.target.value, 'rate');
+    }
+}
+
+function handleRateKeydown(e, index) {
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        const ok = setItemPrice(index, e.target.value, e.target);
+        if (ok) {
+            const search = document.getElementById('posProductSearch');
+            if (search) {
+                search.value = '';
+                search.focus();
+                try { search.select(); } catch (err) {}
+            }
+        } else {
+            focusCartField(index, 'rate');
+        }
     }
 }
 
 // Change Unit Price in Real-Time (Enforce min_sale_price)
 function setItemPrice(index, value, inputEl = null) {
     const item = cart[index];
-    if (!item) return;
+    if (!item) return false;
 
     const val = parseFloat(value);
     if (isNaN(val) || val <= 0) {
         showToast("برائے مہربانی درست قیمت درج کریں!", "error");
         if (inputEl) inputEl.value = item.price;
-        return;
+        return false;
     }
 
     const minRate = parseFloat(item.min_sale_price) || 0;
     if (minRate > 0 && val < minRate) {
         showToast(`کم از کم ریٹ (Rs. ${minRate.toFixed(2)}) سے کم پر فروخت ممکن نہیں!`, "error");
         if (inputEl) inputEl.value = item.price;
-        return;
+        return false;
     }
 
     item.price = Math.round(val * 100) / 100;
     item.subtotal = (item.qty * item.price) - item.discount;
     renderCartTable();
+    return true;
 }
 
 // Remove from cart

@@ -149,7 +149,7 @@ require_once __DIR__ . '/includes/header.php';
             <!-- Quick Cash Tendered & Change Return -->
             <div class="row g-2 mt-2 pt-2 border-top">
                 <div class="col-6">
-                    <label class="form-label small mb-1 fw-bold">وصول کیش (Tendered):</label>
+                    <label class="form-label small mb-1 fw-bold">وصول کیش (Tendered) <span class="badge bg-light text-dark border">F6</span>:</label>
                     <input type="number" id="cashTenderedInput" class="form-control form-control-sm fw-bold text-success fs-6" placeholder="0">
                 </div>
                 <div class="col-6">
