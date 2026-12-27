@@ -66,14 +66,22 @@ $cogs = (float)$cogs_stat['sold_cogs'] - (float)$return_cogs_stat['ret_cogs'];
 $gross_profit = $net_sales - $cogs;
 $gross_margin_pct = $net_sales > 0 ? ($gross_profit / $net_sales) * 100 : 0;
 
-// 5. Operating Expenses
+// 5. Supplier Advance / Scheme Bonus Profits
+$supplier_bonus_profit = 0.0;
+$bon_tbl = $conn->query("SHOW TABLES LIKE 'supplier_bonus_profits'");
+if ($bon_tbl && $bon_tbl->num_rows > 0) {
+    $bon_stat = db_fetch_one("SELECT COALESCE(SUM(amount), 0) AS total_bonus FROM supplier_bonus_profits WHERE bonus_date >= '$from_date' AND bonus_date <= '$to_date'");
+    $supplier_bonus_profit = $bon_stat ? (float)$bon_stat['total_bonus'] : 0.0;
+}
+
+// 6. Operating Expenses
 $exp_stat = db_fetch_one("SELECT COALESCE(SUM(amount), 0) AS total_exp 
                          FROM expenses 
                          WHERE expense_date >= '$from_date' AND expense_date <= '$to_date'");
 $operating_expenses = (float)$exp_stat['total_exp'];
 
-// 6. Net Operating Profit = Gross Profit - Operating Expenses
-$net_profit = $gross_profit - $operating_expenses;
+// 7. Net Operating Profit = Gross Profit + Supplier Bonus Profit - Operating Expenses
+$net_profit = $gross_profit + $supplier_bonus_profit - $operating_expenses;
 $net_margin_pct = $net_sales > 0 ? ($net_profit / $net_sales) * 100 : 0;
 
 // 7. Product-wise Profitability Breakdown
@@ -231,6 +239,12 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <td class="ps-4 text-success fs-6">مجموعی منافع (Gross Profit = Net Sales - COGS)</td>
                         <td class="text-end text-success fs-5"><?php echo format_currency($gross_profit); ?></td>
                     </tr>
+                    <?php if ($supplier_bonus_profit > 0): ?>
+                    <tr>
+                        <td class="ps-4 text-primary fw-semibold">جمع: سپلائر ایڈوانس / اسکیم منافع (Plus: Supplier Advance/Bonus Profit)</td>
+                        <td class="text-end text-primary fw-bold">+ <?php echo format_currency($supplier_bonus_profit); ?></td>
+                    </tr>
+                    <?php endif; ?>
                     <tr>
                         <td class="ps-4 text-muted">منہا: دکان کے تمام اخراجات (Less: Total Operating Expenses)</td>
                         <td class="text-end text-danger">- <?php echo format_currency($operating_expenses); ?></td>

@@ -177,6 +177,70 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
+// Handle Supplier Advance / Scheme Bonus Profit (Settles supplier balance without paying cash; adds direct profit)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'supplier_bonus_profit') {
+    verify_csrf();
+    $amount = round((float)($_POST['amount'] ?? 0), 2);
+    $bonus_date = $_POST['bonus_date'] ?? date('Y-m-d');
+    $notes = trim($_POST['notes'] ?? 'ایڈوانس / اسکیم منافع (Advance Settlement Bonus)');
+    $ref_no = trim($_POST['ref_no'] ?? ('BON-' . date('Ymd-His')));
+
+    if ($amount <= 0) {
+        $err = "برائے مہربانی درست منافع کی رقم درج کریں!";
+    } else {
+        $conn->begin_transaction();
+        try {
+            $user_id = (int)($_SESSION['user_id'] ?? 0);
+            $n_esc = db_escape($notes);
+            $r_esc = db_escape($ref_no);
+            $d_esc = db_escape($bonus_date);
+
+            $conn->query("INSERT INTO supplier_ledger (supplier_id, transaction_type, reference_no, debit, credit, balance_after, account_id, notes, created_by)
+                          VALUES ($supplier_id, 'adjustment', '$r_esc', $amount, 0.00, 0.00, 0, '$n_esc', $user_id)");
+            $ledger_id = (int)$conn->insert_id;
+
+            $conn->query("INSERT INTO supplier_bonus_profits (supplier_id, ledger_id, amount, bonus_date, reference_no, notes, created_by)
+                          VALUES ($supplier_id, $ledger_id, $amount, '$d_esc', '$r_esc', '$n_esc', $user_id)");
+
+            $final_bal = recalculate_supplier_ledger($supplier_id);
+            log_audit("Supplier Bonus Profit", "supplier_bonus_profits", $conn->insert_id, "Supplier: $supplier_id, Bonus Profit: $amount, New Bal: $final_bal");
+
+            $conn->commit();
+            $msg = "سپلائر ایڈوانس / اسکیم منافع (" . format_currency($amount) . ") کامیابی سے درج ہو گیا اور کھاتہ بیلنس اپ ڈیٹ کر دیا گیا!";
+            $supplier = db_fetch_one("SELECT * FROM suppliers WHERE id = $supplier_id");
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = "Error: " . $e->getMessage();
+        }
+    }
+}
+
+// Handle Delete Supplier Bonus Profit
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_supplier_bonus') {
+    verify_csrf();
+    $ledger_id = (int)($_POST['ledger_id'] ?? 0);
+    if ($ledger_id > 0) {
+        $conn->begin_transaction();
+        try {
+            $old = db_fetch_one("SELECT * FROM supplier_ledger WHERE id = $ledger_id AND supplier_id = $supplier_id AND transaction_type = 'adjustment' FOR UPDATE");
+            if (!$old) {
+                throw new Exception("Adjustment entry not found!");
+            }
+            $conn->query("DELETE FROM supplier_bonus_profits WHERE ledger_id = $ledger_id AND supplier_id = $supplier_id");
+            $conn->query("DELETE FROM supplier_ledger WHERE id = $ledger_id");
+            $final_bal = recalculate_supplier_ledger($supplier_id);
+
+            log_audit("Delete Supplier Bonus Profit", "supplier_ledger", $ledger_id, "Supplier: $supplier_id, New Bal: $final_bal");
+            $conn->commit();
+            $msg = "منافع ایڈجسٹمنٹ حذف کر کے سپلائر کھاتہ بحال کر دیا گیا!";
+            $supplier = db_fetch_one("SELECT * FROM suppliers WHERE id = $supplier_id");
+        } catch (Exception $e) {
+            $conn->rollback();
+            $err = "Error: " . $e->getMessage();
+        }
+    }
+}
+
 // Search & Filter for ledger
 $q_search = trim($_GET['q'] ?? '');
 $from_date = trim($_GET['from_date'] ?? '');
@@ -229,9 +293,12 @@ require_once __DIR__ . '/includes/sidebar.php';
             پتہ: <?php echo htmlspecialchars($supplier['address'] ?: '-'); ?>
         </div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-success fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#paymentModal">
             <i class="bi bi-cash-stack me-1"></i> سپلائر کو ادائیگی کریں (Make Payment)
+        </button>
+        <button class="btn btn-primary fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#bonusProfitModal">
+            <i class="bi bi-graph-up-arrow me-1"></i> اسکیم / ایڈوانس منافع (Bonus Profit)
         </button>
         <button onclick="printSection('report-print-area','سپلائر کھاتہ اسٹیٹمنٹ')" class="btn btn-outline-secondary">
             <i class="bi bi-printer me-1"></i> اسٹیٹمنٹ پرنٹ
@@ -331,6 +398,7 @@ require_once __DIR__ . '/includes/sidebar.php';
                                             if ($l['transaction_type'] === 'purchase') echo '<span class="badge bg-primary-subtle text-primary me-1">خریداری</span>';
                                             elseif ($l['transaction_type'] === 'payment') echo '<span class="badge bg-success-subtle text-success me-1">ادائیگی کیش</span>';
                                             elseif ($l['transaction_type'] === 'purchase_return') echo '<span class="badge bg-warning-subtle text-warning-emphasis me-1">مال واپسی</span>';
+                                            elseif ($l['transaction_type'] === 'adjustment') echo '<span class="badge bg-info text-dark me-1">اسکیم / ایڈوانس منافع</span>';
                                             else echo '<span class="badge bg-secondary-subtle text-secondary me-1">ابتدائی</span>';
                                         ?>
                                         <code><?php echo htmlspecialchars($l['reference_no']); ?></code>
@@ -363,6 +431,15 @@ require_once __DIR__ . '/includes/sidebar.php';
                                                 </button>
                                             </form>
                                         </div>
+                                    <?php elseif ($l['transaction_type'] === 'adjustment'): ?>
+                                        <form method="POST" action="supplier_ledger.php?id=<?php echo $supplier_id; ?>" class="d-inline" onsubmit="return confirm('کیا آپ واقعی یہ اسکیم منافع انٹری حذف کرنا چاہتے ہیں؟');">
+                                            <?php echo csrf_field(); ?>
+                                            <input type="hidden" name="action" value="delete_supplier_bonus">
+                                            <input type="hidden" name="ledger_id" value="<?php echo $l['id']; ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="حذف کریں (Delete)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
                                     <?php elseif ($l['transaction_type'] === 'purchase' && $l['reference_id'] > 0): ?>
                                         <a href="purchase_create.php?edit_id=<?php echo (int)$l['reference_id']; ?>" class="btn btn-sm btn-outline-secondary" title="خریداری بل میں ترمیم کریں">
                                             <i class="bi bi-receipt"></i>
@@ -376,6 +453,53 @@ require_once __DIR__ . '/includes/sidebar.php';
                     <?php endif; ?>
                 </tbody>
             </table>
+        </div>
+    </div>
+</div>
+
+<!-- Bonus Profit / Advance Settlement Modal -->
+<div class="modal fade" id="bonusProfitModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-primary text-white py-3">
+                <h5 class="modal-title fw-bold"><i class="bi bi-graph-up-arrow me-2"></i> اسکیم / ایڈوانس منافع درج کریں</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="supplier_ledger.php?id=<?php echo $supplier_id; ?>">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="supplier_bonus_profit">
+                <div class="modal-body p-4">
+                    <div class="alert alert-info small py-2 mb-3">
+                        <i class="bi bi-info-circle me-1"></i>
+                        اگر ایڈوانس ادائیگی (مثلاً 29 لاکھ) پر اضافی مال (مثلاً 30 لاکھ) آیا ہو، تو فرق (<strong>1 لاکھ</strong>) یہاں درج کریں۔ اس سے کیش/بینک اکاؤنٹ متاثر ہوئے بغیر سپلائر کا کھاتہ برابر ہو جائے گا اور یہ رقم براہِ راست آپ کے <strong>منافع (Profit)</strong> میں شامل ہو جائے گی۔
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">اضافی منافع کی رقم (Bonus Profit Amount) *</label>
+                        <div class="input-group input-group-lg">
+                            <span class="input-group-text bg-light fw-bold">Rs.</span>
+                            <input type="number" step="0.01" min="0.01" name="amount" class="form-control fw-bold text-primary" value="<?php echo $supplier['current_balance'] > 0 ? htmlspecialchars($supplier['current_balance']) : ''; ?>" placeholder="0.00" required>
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">تاریخ</label>
+                            <input type="date" name="bonus_date" class="form-control" value="<?php echo date('Y-m-d'); ?>" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-bold small">حوالہ #</label>
+                            <input type="text" name="ref_no" class="form-control" value="BON-<?php echo date('Ymd-His'); ?>">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">تفصیل / نوٹ</label>
+                        <input type="text" name="notes" class="form-control" placeholder="مثلاً: ایڈوانس ادائیگی پر اضافی مال کا منافع...">
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">منسوخ</button>
+                    <button type="submit" class="btn btn-primary fw-bold px-4">منافع محفوظ کریں</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>

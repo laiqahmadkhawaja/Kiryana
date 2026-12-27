@@ -33,12 +33,18 @@ $cogs_row = db_fetch_one("SELECT COALESCE(SUM(si.quantity * si.cost_price), 0) A
 $today_cogs = (float)$cogs_row['total_cogs'];
 $today_gross_profit = $today_sales - $today_cogs;
 
-// 4. Today's Expenses
+// 4. Today's Supplier Bonus Profit & Expenses
+$today_supplier_bonus = 0.0;
+$bon_tbl = $conn->query("SHOW TABLES LIKE 'supplier_bonus_profits'");
+if ($bon_tbl && $bon_tbl->num_rows > 0) {
+    $bon_row = db_fetch_one("SELECT COALESCE(SUM(amount), 0) AS total_bonus FROM supplier_bonus_profits WHERE bonus_date = '$today'");
+    $today_supplier_bonus = $bon_row ? (float)$bon_row['total_bonus'] : 0.0;
+}
 $expenses_row = db_fetch_one("SELECT COALESCE(SUM(amount), 0) AS total_expenses FROM expenses WHERE expense_date = '$today'");
 $today_expenses = (float)$expenses_row['total_expenses'];
 
-// 5. Today's Net Profit = Gross Profit - Expenses
-$today_net_profit = $today_gross_profit - $today_expenses;
+// 5. Today's Net Profit = Gross Profit + Supplier Bonus - Expenses
+$today_net_profit = $today_gross_profit + $today_supplier_bonus - $today_expenses;
 
 // 6. Cash in Hand & Accounts Balance
 $cash_row = db_fetch_one("SELECT COALESCE(SUM(current_balance), 0) AS cash_balance FROM accounts WHERE account_type = 'cash' AND status = 'active'");
