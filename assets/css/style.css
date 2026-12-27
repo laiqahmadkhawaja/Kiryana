@@ -368,6 +368,16 @@ body {
     padding: 2px 4px;
 }
 
+/* Hide number spinners inside compact POS cart inputs so rate & qty stay clean */
+.cart-table input[type="number"]::-webkit-outer-spin-button,
+.cart-table input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.cart-table input[type="number"] {
+    -moz-appearance: textfield;
+}
+
 .cart-summary {
     background-color: #f8fafc;
     border-radius: 8px;

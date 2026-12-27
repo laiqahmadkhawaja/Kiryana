@@ -48,6 +48,27 @@ document.addEventListener('shown.bs.modal', function (e) {
     }
 });
 
+// Auto-select full value in numeric/rate/qty/amount inputs on focus or click so user can type immediately
+document.addEventListener('focusin', function (e) {
+    const el = e.target;
+    if (el && el.tagName === 'INPUT' && !el.readOnly && !el.disabled &&
+        (el.type === 'number' || el.classList.contains('qty-input') || el.classList.contains('amount-input'))) {
+        el.dataset.selectOnMouseUp = '1';
+        setTimeout(function () {
+            try { el.select(); } catch (err) {}
+        }, 0);
+    }
+});
+
+document.addEventListener('mouseup', function (e) {
+    const el = e.target;
+    if (el && el.tagName === 'INPUT' && el.dataset && el.dataset.selectOnMouseUp === '1') {
+        delete el.dataset.selectOnMouseUp;
+        e.preventDefault();
+        try { el.select(); } catch (err) {}
+    }
+});
+
 // Disable Chrome/Edge "Saved info" & personal-info autofill popups on all forms/inputs
 function disableBrowserAutofill(root) {
     const scope = root || document;
