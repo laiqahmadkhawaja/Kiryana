@@ -41,9 +41,10 @@ $is_rtl = is_rtl();
 $store_name = $lang === 'ur' ? get_setting('store_name_ur', 'المدینہ کریانہ اسٹور') : get_setting('store_name_en', 'Al-Madina Kiryana Store');
 ?>
 <!DOCTYPE html>
-<html lang="<?php echo $lang; ?>" dir="<?php echo $is_rtl ? 'rtl' : 'ltr'; ?>">
+<html lang="<?php echo $lang; ?>" dir="<?php echo $is_rtl ? 'rtl' : 'ltr'; ?>" translate="no" class="notranslate">
 <head>
     <meta charset="UTF-8">
+    <meta name="google" content="notranslate">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login - <?php echo htmlspecialchars($store_name); ?></title>
     <link rel="stylesheet" href="assets/vendor/fonts/fonts.css">

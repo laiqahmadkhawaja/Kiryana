@@ -20,6 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'address_ur' => trim($_POST['address_ur'] ?? ''),
         'currency_symbol' => trim($_POST['currency_symbol'] ?? 'Rs.'),
         'receipt_printer_type' => $_POST['receipt_printer_type'] ?? '80mm',
+        'direct_print' => isset($_POST['direct_print']) ? '1' : '0',
         'receipt_header' => trim($_POST['receipt_header'] ?? ''),
         'receipt_footer' => trim($_POST['receipt_footer'] ?? ''),
         'low_stock_threshold' => (int)($_POST['low_stock_threshold'] ?? 10),
@@ -133,6 +134,16 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <?php endforeach; ?>
                     </select>
                     <div class="form-text">یہ اکاؤنٹ سیل، خریداری، وصولی، ادائیگی اور اخراجات میں خودکار منتخب رہے گا۔</div>
+                </div>
+
+                <div class="col-12 col-md-6 d-flex align-items-center">
+                    <div class="form-check form-switch mt-3">
+                        <input class="form-check-input" type="checkbox" name="direct_print" id="directPrint" <?php echo get_setting('direct_print', '1') === '1' ? 'checked' : ''; ?>>
+                        <label class="form-check-label fw-semibold" for="directPrint">
+                            ڈائریکٹ پرنٹ (Direct Print — بغیر پری ویو ونڈو)
+                        </label>
+                        <div class="form-text">آن ہونے پر بل سیدھا پرنٹ ڈائیلاگ پر جائے گا (Chrome/Edge میں <code>--kiosk-printing</code> کے ساتھ بغیر ڈائیلاگ سیدھا پرنٹ ہو گا)۔ آف ہونے پر رسید پری ویو ونڈو کھلے گی۔</div>
+                    </div>
                 </div>
 
                 <!-- Stock Alerts & Policies -->

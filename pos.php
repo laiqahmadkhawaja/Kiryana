@@ -251,10 +251,13 @@ require_once __DIR__ . '/includes/header.php';
                     <strong>عام خریدار (Walk-in) کے لیے ادھار ممکن نہیں ہے۔</strong> پورا کیش وصول کریں یا کھاتہ دار گاہک منتخب کریں۔
                 </div>
             </div>
-            <div class="modal-footer bg-light">
+            <div class="modal-footer bg-light flex-wrap gap-2">
                 <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">منسوخ</button>
-                <button type="button" class="btn btn-success fw-bold px-4" id="btnSubmitSale" onclick="processSale()">
-                    <i class="bi bi-printer-fill me-1"></i> محفوظ اور پرنٹ کریں (F4)
+                <button type="button" class="btn btn-success fw-bold px-4" id="btnSubmitSale" onclick="processSale(null, false)">
+                    <i class="bi bi-check-circle-fill me-1"></i> محفوظ کریں (F4)
+                </button>
+                <button type="button" class="btn btn-primary fw-bold px-4" id="btnSubmitAndPrintSale" onclick="processSale(null, true)">
+                    <i class="bi bi-printer-fill me-1"></i> محفوظ اور پرنٹ کریں (F7)
                 </button>
             </div>
         </div>
@@ -382,6 +385,7 @@ require_once __DIR__ . '/includes/header.php';
 <!-- Include POS Core JS -->
 <script>
 const ALLOW_NEGATIVE_STOCK = <?php echo get_setting('allow_negative_stock', '0') === '1' ? 'true' : 'false'; ?>;
+const DIRECT_PRINT = <?php echo get_setting('direct_print', '1') === '1' ? 'true' : 'false'; ?>;
 </script>
 <script src="assets/js/pos.js?v=<?php echo filemtime(__DIR__ . '/assets/js/pos.js'); ?>"></script>
 

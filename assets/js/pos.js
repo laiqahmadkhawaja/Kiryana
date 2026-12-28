@@ -147,7 +147,7 @@ function setupHotkeys() {
             if (checkoutModalEl && checkoutModalEl.classList.contains('show')) {
                 const submitBtn = document.getElementById('btnSubmitSale');
                 if (!submitBtn || !submitBtn.disabled) {
-                    processSale();
+                    processSale(null, false);
                 }
             } else {
                 triggerCheckout();
@@ -159,6 +159,21 @@ function setupHotkeys() {
                 tendered.scrollIntoView({ block: 'nearest' });
                 tendered.focus();
                 try { tendered.select(); } catch (err) {}
+            }
+        } else if (e.key === 'F7') {
+            e.preventDefault();
+            const checkoutModalEl = document.getElementById('checkoutModal');
+            if (checkoutModalEl && checkoutModalEl.classList.contains('show')) {
+                const submitPrintBtn = document.getElementById('btnSubmitAndPrintSale');
+                if (!submitPrintBtn || !submitPrintBtn.disabled) {
+                    processSale(null, true);
+                }
+            } else if (cart.length > 0) {
+                triggerCheckout();
+            } else if (lastSavedSaleId) {
+                openReceiptPrint(lastSavedSaleId);
+            } else {
+                showToast("پرنٹ کرنے کے لیے کوئی بل موجود نہیں ہے۔", "error");
             }
         } else if (e.key === 'F8') {
             e.preventDefault();
@@ -664,6 +679,7 @@ function updateModalChange() {
     const isWalkIn = !selectedCustomer || selectedCustomer.id <= 0;
     const warningEl = document.getElementById('walkinCreditWarning');
     const submitBtn = document.getElementById('btnSubmitSale');
+    const submitPrintBtn = document.getElementById('btnSubmitAndPrintSale');
     const paymentMethodSelect = document.getElementById('modalPaymentMethod');
     const isCreditMethod = paymentMethodSelect && paymentMethodSelect.value === 'Customer Credit';
 
@@ -673,25 +689,30 @@ function updateModalChange() {
             warningEl.classList.remove('d-none');
             warningEl.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>عام خریدار (Walk-in) کے لیے ادھار ممکن نہیں ہے۔</strong> پورا کیش (Rs. ${total.toFixed(2)}) وصول کریں یا کھاتہ دار گاہک منتخب کریں۔`;
         }
-        if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.classList.add('opacity-50');
-            submitBtn.title = "عام خریدار کے لیے ادھار ممکن نہیں";
-        }
+        [submitBtn, submitPrintBtn].forEach(btn => {
+            if (btn) {
+                btn.disabled = true;
+                btn.classList.add('opacity-50');
+                btn.title = "عام خریدار کے لیے ادھار ممکن نہیں";
+            }
+        });
     } else {
         if (warningEl) warningEl.classList.add('d-none');
-        if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.classList.remove('opacity-50');
-            submitBtn.removeAttribute('title');
-        }
+        [submitBtn, submitPrintBtn].forEach(btn => {
+            if (btn) {
+                btn.disabled = false;
+                btn.classList.remove('opacity-50');
+                btn.removeAttribute('title');
+            }
+        });
     }
 }
 
 // Process Complete Sale
 let isSubmittingSale = false;
+let lastSavedSaleId = null;
 
-function processSale(paymentMethodOverride = null) {
+function processSale(paymentMethodOverride = null, shouldPrint = false) {
     if (cart.length === 0 || isSubmittingSale) return;
 
     const subtotal = parseFloat(document.getElementById('posSubtotal').innerText.replace('Rs. ', '')) || 0;
@@ -770,10 +791,15 @@ function processSale(paymentMethodOverride = null) {
                 if (bsModal) bsModal.hide();
             }
 
-            showToast(data.message, "success");
+            lastSavedSaleId = data.sale_id;
+            showToast(data.message + (shouldPrint ? '' : ' (پرنٹ کے لیے F7 دبائیں)'), "success");
 
-            // Open Thermal Receipt Print Dialog / Popup
-            openReceiptPrint(data.sale_id);
+            if (shouldPrint) {
+                openReceiptPrint(data.sale_id);
+            } else {
+                const search = document.getElementById('posProductSearch');
+                if (search) setTimeout(() => search.focus(), 200);
+            }
 
             // Reset cart
             cart = [];
@@ -804,8 +830,18 @@ function processSale(paymentMethodOverride = null) {
     });
 }
 
-// Print Receipt directly via hidden iframe (no preview tab/popup window)
+// Direct Print via hidden iframe when DIRECT_PRINT is enabled; otherwise open preview window
 function openReceiptPrint(saleId) {
+    const useDirect = (typeof DIRECT_PRINT === 'undefined') ? true : DIRECT_PRINT;
+
+    if (!useDirect) {
+        const previewWindow = window.open(`print_invoice.php?id=${saleId}`, 'InvoicePrint', 'width=460,height=650');
+        if (previewWindow) {
+            previewWindow.focus();
+        }
+        return;
+    }
+
     const printUrl = `print_invoice.php?id=${saleId}&auto_print=1`;
     let frame = document.getElementById('posPrintFrame');
     if (frame) frame.remove();

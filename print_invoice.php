@@ -38,9 +38,10 @@ $store_address = get_setting('address_ur', 'دکان نمبر 12، مین باز
 $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 دن کے اندر بل کے ساتھ ممکن ہے۔ شکریہ!');
 ?>
 <!DOCTYPE html>
-<html lang="ur" dir="rtl">
+<html lang="ur" dir="rtl" translate="no" class="notranslate">
 <head>
     <meta charset="UTF-8">
+    <meta name="google" content="notranslate">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <title>Invoice #<?php echo $sale['invoice_no']; ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -454,6 +455,12 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
     </div>
 <?php else: ?>
 <div class="receipt-container width-<?php echo $format; ?>" id="receiptArea">
+    <?php $cust_disp = trim($sale['cust_name'] ?: ($sale['customer_name'] ?? '')); ?>
+    <?php if ($sale['customer_id'] > 0 && $cust_disp !== ''): ?>
+    <div style="text-align: center; border-bottom: 2px solid #000000; padding: 2px 2px 6px; margin-bottom: 6px; font-size: 1.45em; font-weight: 800 !important; line-height: 1.3;">
+        <?php echo htmlspecialchars($cust_disp); ?>
+    </div>
+    <?php endif; ?>
     <!-- Header -->
     <div class="header">
         <div class="store-title"><?php echo $store_name; ?></div>
@@ -523,10 +530,6 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
         <tr class="grand-row">
             <td class="total-label"><strong>کل رقم (Total):</strong></td>
             <td class="total-val"><strong>Rs. <?php echo number_format($sale['grand_total'], 2); ?></strong></td>
-        </tr>
-        <tr>
-            <td class="total-label">وصول شدہ (Paid):</td>
-            <td class="total-val">Rs. <?php echo number_format($sale['paid_amount'], 2); ?></td>
         </tr>
         <?php if ($sale['change_amount'] > 0): ?>
         <tr>
