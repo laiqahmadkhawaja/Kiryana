@@ -12,7 +12,7 @@ $today = date('Y-m-d');
 $sales_row = db_fetch_one("SELECT 
     COALESCE(SUM(grand_total), 0) AS total_sales,
     COALESCE(SUM(paid_amount), 0) AS total_paid,
-    COALESCE(SUM(CASE WHEN sale_type = 'cash' THEN grand_total ELSE 0 END), 0) AS cash_sales,
+    COALESCE(SUM(CASE WHEN paid_amount > grand_total THEN grand_total ELSE paid_amount END), 0) AS cash_sales,
     COALESCE(SUM(CASE WHEN sale_type = 'credit' OR (sale_type = 'split' AND balance_amount > 0) THEN balance_amount ELSE 0 END), 0) AS credit_sales
     FROM sales 
     WHERE DATE(created_at) = '$today' AND status = 'completed'");
