@@ -289,15 +289,30 @@ function updateGridHighlight() {
 
 // Add Item to Cart
 function addToCart(product) {
+    const allowNeg = (typeof ALLOW_NEGATIVE_STOCK !== 'undefined' && ALLOW_NEGATIVE_STOCK);
+    const availStock = parseFloat(product.current_stock) || 0;
+
+    if (!allowNeg && availStock <= 0) {
+        showToast(`${product.name}: اسٹاک ختم ہے! (0 stock)`, "error");
+        return;
+    }
+
     const existingIndex = cart.findIndex(item => item.product_id === product.id);
     let targetIndex;
 
     if (existingIndex > -1) {
-        cart[existingIndex].qty += 1;
+        const nextQty = cart[existingIndex].qty + 1;
+        if (!allowNeg && nextQty > availStock) {
+            showToast(`${product.name}: موجودہ اسٹاک (${availStock}) سے زیادہ مقدار ممکن نہیں!`, "error");
+            return;
+        }
+        cart[existingIndex].qty = nextQty;
+        cart[existingIndex].stock = availStock;
         cart[existingIndex].subtotal = (cart[existingIndex].qty * cart[existingIndex].price) - cart[existingIndex].discount;
         targetIndex = existingIndex;
     } else {
         const price = parseFloat(product.current_price);
+        const initQty = (!allowNeg && availStock < 1) ? availStock : 1;
         cart.push({
             product_id: product.id,
             code: product.code,
@@ -308,13 +323,14 @@ function addToCart(product) {
             wholesale_price: parseFloat(product.wholesale_price),
             min_sale_price: parseFloat(product.min_sale_price) || 0,
             cost_price: parseFloat(product.purchase_price),
-            qty: 1,
+            stock: availStock,
+            qty: initQty,
             unit_id: product.unit_id,
             unit_symbol: product.unit_symbol,
             allow_decimal: product.allow_decimal,
             conversion_factor: product.conversion_factor || 1,
             discount: 0,
-            subtotal: price
+            subtotal: initQty * price
         });
         targetIndex = cart.length - 1;
     }
@@ -393,9 +409,14 @@ function renderCartTable() {
 // Change Quantity (+ / -)
 function changeQty(index, delta) {
     if (cart[index]) {
+        const allowNeg = (typeof ALLOW_NEGATIVE_STOCK !== 'undefined' && ALLOW_NEGATIVE_STOCK);
         let newQty = cart[index].qty + delta;
         if (newQty <= 0) {
             removeFromCart(index);
+            return;
+        }
+        if (!allowNeg && typeof cart[index].stock === 'number' && newQty > cart[index].stock) {
+            showToast(`${cart[index].name}: موجودہ اسٹاک (${cart[index].stock}) سے زیادہ مقدار ممکن نہیں!`, "error");
             return;
         }
         cart[index].qty = Math.round(newQty * 1000) / 1000;
@@ -412,6 +433,12 @@ function setQty(index, value, keepFocus = false) {
         return false;
     }
     if (cart[index]) {
+        const allowNeg = (typeof ALLOW_NEGATIVE_STOCK !== 'undefined' && ALLOW_NEGATIVE_STOCK);
+        if (!allowNeg && typeof cart[index].stock === 'number' && val > cart[index].stock) {
+            showToast(`${cart[index].name}: موجودہ اسٹاک (${cart[index].stock}) سے زیادہ مقدار ممکن نہیں!`, "error");
+            renderCartTable();
+            return false;
+        }
         cart[index].qty = val;
         cart[index].subtotal = (cart[index].qty * cart[index].price) - cart[index].discount;
         renderCartTable();
@@ -631,12 +658,6 @@ function updateModalChange() {
     const change = Math.max(0, paid - total);
     const balance = Math.max(0, total - paid);
 
-    const cashTenderedEl = document.getElementById('cashTenderedInput');
-    if (cashTenderedEl) {
-        cashTenderedEl.value = modalPaidInput.value;
-        calculateChange();
-    }
-
     document.getElementById('modalChangeAmount').innerText = 'Rs. ' + change.toFixed(2);
     document.getElementById('modalBalanceAmount').innerText = 'Rs. ' + balance.toFixed(2);
 
@@ -668,8 +689,10 @@ function updateModalChange() {
 }
 
 // Process Complete Sale
+let isSubmittingSale = false;
+
 function processSale(paymentMethodOverride = null) {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || isSubmittingSale) return;
 
     const subtotal = parseFloat(document.getElementById('posSubtotal').innerText.replace('Rs. ', '')) || 0;
     const discount = parseFloat(document.getElementById('billDiscountInput').value) || 0;
@@ -730,6 +753,7 @@ function processSale(paymentMethodOverride = null) {
         items: cart
     };
 
+    isSubmittingSale = true;
     fetch('ajax/pos_actions.php?action=save_sale', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -737,6 +761,7 @@ function processSale(paymentMethodOverride = null) {
     })
     .then(res => res.json())
     .then(data => {
+        isSubmittingSale = false;
         if (data.success) {
             // Close modal
             const modalEl = document.getElementById('checkoutModal');
@@ -773,17 +798,33 @@ function processSale(paymentMethodOverride = null) {
         }
     })
     .catch(err => {
+        isSubmittingSale = false;
         console.error(err);
         showToast("Network error while completing sale!", "error");
     });
 }
 
-// Open Print Receipt in iframe or popup
+// Print Receipt directly via hidden iframe (no preview tab/popup window)
 function openReceiptPrint(saleId) {
     const printUrl = `print_invoice.php?id=${saleId}&auto_print=1`;
-    const printWindow = window.open(printUrl, 'InvoicePrint', 'width=420,height=600');
-    if (printWindow) {
-        printWindow.focus();
+    let frame = document.getElementById('posPrintFrame');
+    if (frame) frame.remove();
+
+    frame = document.createElement('iframe');
+    frame.id = 'posPrintFrame';
+    frame.style.position = 'fixed';
+    frame.style.right = '0';
+    frame.style.bottom = '0';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    frame.style.visibility = 'hidden';
+    frame.src = printUrl;
+    document.body.appendChild(frame);
+
+    const search = document.getElementById('posProductSearch');
+    if (search) {
+        setTimeout(() => search.focus(), 300);
     }
 }
 

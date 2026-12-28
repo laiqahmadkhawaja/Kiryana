@@ -4,6 +4,8 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+date_default_timezone_set('Asia/Karachi');
+
 $db_driver = getenv('KIRYANA_DB_DRIVER') ?: (getenv('KIRYANA_SQLITE_PATH') ? 'sqlite' : (extension_loaded('mysqli') ? 'mysql' : 'sqlite'));
 
 if ($db_driver === 'sqlite') {
@@ -46,6 +48,7 @@ if ($db_driver === 'sqlite') {
     }
 
     $conn->set_charset("utf8mb4");
+    $conn->query("SET time_zone = '+05:00'");
 }
 
 /**

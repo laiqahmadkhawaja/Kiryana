@@ -380,7 +380,10 @@ require_once __DIR__ . '/includes/header.php';
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
 <!-- Include POS Core JS -->
-<script src="assets/js/pos.js"></script>
+<script>
+const ALLOW_NEGATIVE_STOCK = <?php echo get_setting('allow_negative_stock', '0') === '1' ? 'true' : 'false'; ?>;
+</script>
+<script src="assets/js/pos.js?v=<?php echo filemtime(__DIR__ . '/assets/js/pos.js'); ?>"></script>
 
 <script>
 function submitQuickCustomer() {

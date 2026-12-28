@@ -114,18 +114,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $conn->query("DELETE FROM sale_payments WHERE sale_id = $sale_id");
                     } elseif ($old_paid > 0 && $old_acc_id > 0) {
-                        $old_net_received = max(0, $old_paid - $old_change);
-                        if ($old_net_received > 0) {
-                            $conn->query("UPDATE accounts SET current_balance = current_balance - $old_net_received WHERE id = $old_acc_id");
-                        }
+                        $conn->query("UPDATE accounts SET current_balance = current_balance - $old_paid WHERE id = $old_acc_id");
                     }
 
                     // 3. Reverse old open shift cash_sales
                     if ($old_shift_id > 0 && $old_paid > 0 && ($old_method === 'Cash' || $old_acc_id === 1)) {
-                        $old_cash_added = max(0, $old_paid - $old_change);
-                        if ($old_cash_added > 0) {
-                            $conn->query("UPDATE shifts SET cash_sales = GREATEST(0, cash_sales - $old_cash_added) WHERE id = $old_shift_id AND status = 'open'");
-                        }
+                        $conn->query("UPDATE shifts SET cash_sales = GREATEST(0, cash_sales - $old_paid) WHERE id = $old_shift_id AND status = 'open'");
                     }
 
                     // 4. Remove old customer ledger entry for this sale

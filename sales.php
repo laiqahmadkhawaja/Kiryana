@@ -69,18 +69,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 }
                 $conn->query("DELETE FROM sale_payments WHERE sale_id = $sale_id");
             } elseif ($paid_amount > 0 && $pay_acc_id > 0) {
-                $net_received = max(0, $paid_amount - $change_amount);
-                if ($net_received > 0) {
-                    $conn->query("UPDATE accounts SET current_balance = current_balance - $net_received WHERE id = $pay_acc_id");
-                }
+                $conn->query("UPDATE accounts SET current_balance = current_balance - $paid_amount WHERE id = $pay_acc_id");
             }
 
             // 3. Reverse open shift cash_sales
             if ($shift_id > 0 && $paid_amount > 0 && ($pay_method === 'Cash' || $pay_acc_id === 1)) {
-                $cash_added = max(0, $paid_amount - $change_amount);
-                if ($cash_added > 0) {
-                    $conn->query("UPDATE shifts SET cash_sales = GREATEST(0, cash_sales - $cash_added) WHERE id = $shift_id AND status = 'open'");
-                }
+                $conn->query("UPDATE shifts SET cash_sales = GREATEST(0, cash_sales - $paid_amount) WHERE id = $shift_id AND status = 'open'");
             }
 
             // 4. Reverse customer khata & recalculate balance
@@ -103,11 +97,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 
-// Search & Filters
+// Search & Filters (default to today's bills when no date filter or search query is given)
 $q = trim($_GET['q'] ?? '');
 $sale_type = $_GET['sale_type'] ?? '';
-$from_date = $_GET['from_date'] ?? '';
-$to_date = $_GET['to_date'] ?? '';
+$from_date = isset($_GET['from_date']) ? $_GET['from_date'] : (!empty($q) ? '' : date('Y-m-d'));
+$to_date = isset($_GET['to_date']) ? $_GET['to_date'] : (!empty($q) ? '' : date('Y-m-d'));
 
 $where = "WHERE 1=1";
 $order_by = "s.id DESC";
@@ -124,13 +118,16 @@ if (!empty($q)) {
     $where .= " AND (s.invoice_no LIKE '%$q_esc%' OR s.customer_name LIKE '%$q_esc%'$extra_pad)";
 }
 if (!empty($sale_type)) {
-    $where .= " AND s.sale_type = '$sale_type'";
+    $st_esc = db_escape($sale_type);
+    $where .= " AND s.sale_type = '$st_esc'";
 }
 if (!empty($from_date)) {
-    $where .= " AND DATE(s.created_at) >= '$from_date'";
+    $fd_esc = db_escape($from_date);
+    $where .= " AND DATE(s.created_at) >= '$fd_esc'";
 }
 if (!empty($to_date)) {
-    $where .= " AND DATE(s.created_at) <= '$to_date'";
+    $td_esc = db_escape($to_date);
+    $where .= " AND DATE(s.created_at) <= '$td_esc'";
 }
 
 $sales = db_fetch_all("SELECT s.*, u.full_name AS cashier_name, a.account_name 

@@ -79,7 +79,7 @@ if ($action === 'search_customers') {
         $q_esc = db_escape($q);
         $where .= " AND (name LIKE '%$q_esc%' OR phone LIKE '%$q_esc%')";
     }
-    $customers = db_fetch_all("SELECT id, name, phone, customer_type, current_balance, credit_limit FROM customers $where ORDER BY name ASC LIMIT 30");
+    $customers = db_fetch_all("SELECT id, name, phone, customer_type, current_balance, credit_limit FROM customers $where ORDER BY name ASC");
     echo json_encode(['success' => true, 'customers' => $customers]);
     exit;
 }
@@ -174,8 +174,13 @@ if ($action === 'save_sale') {
             $item_discount = (float)($item['discount'] ?? 0);
             $item_subtotal = (float)$item['subtotal'];
 
-            // Enforce minimum sale price and verify purchase_price from database
-            $prod_check = db_fetch_one("SELECT min_sale_price, purchase_price, name_en, name_ur FROM products WHERE id = $product_id");
+            // Enforce minimum sale price, stock check (when negative stock is disabled), and verify purchase_price
+            $allow_negative_stock = (get_setting('allow_negative_stock', '0') === '1');
+            $prod_check = db_fetch_one("SELECT current_stock, min_sale_price, purchase_price, name_en, name_ur FROM products WHERE id = $product_id FOR UPDATE");
+            if (!$allow_negative_stock && $prod_check && (float)$prod_check['current_stock'] + 0.0001 < $qty) {
+                $pname_disp = $prod_check['name_ur'] ?: $prod_check['name_en'];
+                throw new Exception("اسٹاک ناکافی ہے ($pname_disp — موجودہ اسٹاک: " . (float)$prod_check['current_stock'] . ")");
+            }
             if ($prod_check && (float)$prod_check['min_sale_price'] > 0 && $price < (float)$prod_check['min_sale_price']) {
                 $pname_disp = $prod_check['name_ur'] ?: $prod_check['name_en'];
                 throw new Exception("کم از کم ریٹ (" . format_currency($prod_check['min_sale_price']) . ") سے کم پر فروخت ممکن نہیں: $pname_disp");
@@ -227,9 +232,8 @@ if ($action === 'save_sale') {
                 }
             }
         } elseif ($paid_amount > 0 && $payment_account_id > 0) {
-            // Single payment - update account balance
-            $net_cash_received = $paid_amount - $change_amount;
-            $conn->query("UPDATE accounts SET current_balance = current_balance + $net_cash_received WHERE id = $payment_account_id");
+            // Single payment - paid_amount is already net paid towards invoice (capped at grand_total)
+            $conn->query("UPDATE accounts SET current_balance = current_balance + $paid_amount WHERE id = $payment_account_id");
         }
 
         // Update Customer Khata Ledger if Credit or Balance exists
@@ -250,7 +254,7 @@ if ($action === 'save_sale') {
 
         // Update shift stats if shift is open and cash payment received
         if ($shift_id > 0 && $paid_amount > 0) {
-            $actual_cash_added = ($payment_method === 'Cash' || $payment_account_id == 1) ? ($paid_amount - $change_amount) : 0;
+            $actual_cash_added = ($payment_method === 'Cash' || $payment_account_id == 1) ? $paid_amount : 0;
             if ($actual_cash_added > 0) {
                 $conn->query("UPDATE shifts SET cash_sales = cash_sales + $actual_cash_added WHERE id = $shift_id");
             }

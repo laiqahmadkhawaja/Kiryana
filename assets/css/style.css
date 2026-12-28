@@ -232,7 +232,11 @@ body {
 /* POS Screen */
 .pos-container {
     display: flex;
-    height: calc(100vh - 75px);
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    height: calc(100vh - 60px);
+    padding: 12px;
     gap: 16px;
     overflow-y: auto;
 }
