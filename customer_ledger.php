@@ -597,7 +597,7 @@ function openEditCustPayment(l) {
     else accEl.value = l.account_id || 1;
     document.getElementById('editCustPayRef').value = l.reference_no || '';
     document.getElementById('editCustPayNotes').value = l.notes || '';
-    new bootstrap.Modal(document.getElementById('editCustPayModal')).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('editCustPaymentModal')).show();
 }
 </script>
 

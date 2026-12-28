@@ -709,7 +709,7 @@ function openEditSuppPayment(l) {
     else accEl.value = l.account_id || 1;
     document.getElementById('editSuppPayRef').value = l.reference_no || '';
     document.getElementById('editSuppPayNotes').value = l.notes || '';
-    new bootstrap.Modal(document.getElementById('editSuppPayModal')).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('editSuppPaymentModal')).show();
 }
 </script>
 
