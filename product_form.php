@@ -31,6 +31,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $wholesale_price = (float)($_POST['wholesale_price'] ?? 0);
     $min_sale_price = (float)($_POST['min_sale_price'] ?? 0);
     $current_stock = (float)($_POST['current_stock'] ?? 0);
+    $stock_entry_unit = $_POST['stock_entry_unit'] ?? 'main';
+    if ($stock_entry_unit === 'base' && $current_stock > 0) {
+        $unit_meta = db_fetch_one("SELECT conversion_factor, base_unit_id FROM units WHERE id = $unit_id");
+        if ($unit_meta && (int)$unit_meta['base_unit_id'] > 0 && (float)$unit_meta['conversion_factor'] > 1) {
+            $current_stock = round($current_stock / (float)$unit_meta['conversion_factor'], 4);
+        }
+    }
     $alert_quantity = (float)($_POST['alert_quantity'] ?? 5);
     $has_batch_expiry = isset($_POST['has_batch_expiry']) ? 1 : 0;
     $status = $_POST['status'] ?? 'active';
@@ -104,7 +111,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Fetch categories, brands, units
 $categories = db_fetch_all("SELECT * FROM categories WHERE status = 'active' ORDER BY name_en ASC");
 $brands = db_fetch_all("SELECT * FROM brands WHERE status = 'active' ORDER BY name_en ASC");
-$units = db_fetch_all("SELECT * FROM units WHERE status = 'active' ORDER BY name_en ASC");
+$units = db_fetch_all("SELECT u.*, bu.symbol AS base_symbol, bu.name_ur AS base_name_ur, bu.name_en AS base_name_en 
+                       FROM units u LEFT JOIN units bu ON u.base_unit_id = bu.id 
+                       WHERE u.status = 'active' ORDER BY u.name_en ASC");
 
 // Auto generated code for new
 $suggested_code = $product ? $product['code'] : ('PRD-' . date('ymd') . rand(10, 99));
@@ -201,10 +210,17 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <label class="form-label fw-bold small">پیمائش کی اکائی (Unit of Measure) *</label>
                         <a href="units.php" target="_blank" class="small text-decoration-none">+ نئی اکائی</a>
                     </div>
-                    <select name="unit_id" class="form-select fw-semibold" required>
+                    <select name="unit_id" id="prodUnitSelect" class="form-select fw-semibold" required onchange="updateStockUnitHint()">
                         <?php foreach ($units as $u): ?>
-                            <option value="<?php echo $u['id']; ?>" <?php echo ($product && $product['unit_id'] == $u['id']) ? 'selected' : ''; ?>>
+                            <option value="<?php echo $u['id']; ?>"
+                                    data-symbol="<?php echo htmlspecialchars($u['symbol']); ?>"
+                                    data-base-symbol="<?php echo htmlspecialchars($u['base_symbol'] ?? ''); ?>"
+                                    data-factor="<?php echo (float)($u['conversion_factor'] ?? 1); ?>"
+                                    <?php echo ($product && $product['unit_id'] == $u['id']) ? 'selected' : ''; ?>>
                                 <?php echo htmlspecialchars($lang === 'ur' ? ($u['name_ur'] . ' (' . $u['symbol'] . ')') : ($u['name_en'] . ' (' . $u['symbol'] . ')')); ?>
+                                <?php if (!empty($u['base_symbol']) && (float)$u['conversion_factor'] > 1): ?>
+                                    [1 <?php echo htmlspecialchars($u['symbol']); ?> = <?php echo (float)$u['conversion_factor'] . ' ' . htmlspecialchars($u['base_symbol']); ?>]
+                                <?php endif; ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -257,8 +273,17 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                 <div class="col-12 col-md-4">
                     <label class="form-label fw-bold small">ابتدائی اسٹاک (Opening Stock)</label>
-                    <input type="number" step="0.01" name="current_stock" class="form-control" 
-                           value="<?php echo $product ? $product['current_stock'] : '0'; ?>" <?php echo $id > 0 ? 'readonly title="اسٹاک تبدیل کرنے کے لیے اسٹاک ایڈجسٹمنٹ استعمال کریں"' : ''; ?>>
+                    <div class="input-group">
+                        <input type="number" step="0.001" name="current_stock" id="openingStockInput" class="form-control" oninput="updateStockUnitHint()"
+                               value="<?php echo $product ? $product['current_stock'] : '0'; ?>" <?php echo $id > 0 ? 'readonly title="اسٹاک تبدیل کرنے کے لیے اسٹاک ایڈجسٹمنٹ استعمال کریں"' : ''; ?>>
+                        <?php if ($id == 0): ?>
+                        <select name="stock_entry_unit" id="stockEntryUnit" class="form-select" style="max-width: 110px;" data-searchable="false" onchange="updateStockUnitHint()">
+                            <option value="main" id="optStockMain">Main</option>
+                            <option value="base" id="optStockBase" style="display:none;">Base</option>
+                        </select>
+                        <?php endif; ?>
+                    </div>
+                    <div class="small text-muted mt-1" id="stockConversionHint"></div>
                     <?php if ($id > 0): ?>
                         <small class="text-muted"><a href="stock_adjust.php?product_id=<?php echo $id; ?>">اسٹاک ایڈجسٹمنٹ کریں &rarr;</a></small>
                     <?php endif; ?>
@@ -301,6 +326,49 @@ require_once __DIR__ . '/includes/sidebar.php';
 </div>
 
 <script>
+function updateStockUnitHint() {
+    const unitSel = document.getElementById('prodUnitSelect');
+    const stockInp = document.getElementById('openingStockInput');
+    const hint = document.getElementById('stockConversionHint');
+    if (!unitSel || !stockInp || !hint) return;
+
+    const opt = unitSel.options[unitSel.selectedIndex];
+    const mainSym = opt ? (opt.dataset.symbol || '') : '';
+    const baseSym = opt ? (opt.dataset.baseSymbol || '') : '';
+    const factor = opt ? (parseFloat(opt.dataset.factor) || 1) : 1;
+    const hasBase = baseSym && factor > 1;
+
+    const entrySel = document.getElementById('stockEntryUnit');
+    const optMain = document.getElementById('optStockMain');
+    const optBase = document.getElementById('optStockBase');
+    if (entrySel && optMain && optBase) {
+        optMain.textContent = mainSym || 'Main';
+        if (hasBase) {
+            optBase.textContent = baseSym;
+            optBase.style.display = '';
+        } else {
+            optBase.style.display = 'none';
+            entrySel.value = 'main';
+        }
+    }
+
+    const val = parseFloat(stockInp.value) || 0;
+    if (!hasBase) {
+        hint.innerHTML = '';
+        return;
+    }
+
+    const mode = entrySel ? entrySel.value : 'main';
+    if (mode === 'base') {
+        const mainVal = val / factor;
+        hint.innerHTML = `محفوظ ہو گا: <strong>${(Math.round(mainVal * 1000) / 1000)} ${mainSym}</strong> (${val} ${baseSym})`;
+    } else {
+        const baseVal = val * factor;
+        hint.innerHTML = `کل بیس یونٹ: <strong>${(Math.round(baseVal * 100) / 100)} ${baseSym}</strong> (1 ${mainSym} = ${factor} ${baseSym})`;
+    }
+}
+document.addEventListener('DOMContentLoaded', updateStockUnitHint);
+
 function generateBarcode() {
     // Generate 12-digit Kiryana barcode
     const rand = '896' + Math.floor(10000000 + Math.random() * 90000000);

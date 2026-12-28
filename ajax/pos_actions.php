@@ -32,9 +32,12 @@ if ($action === 'search_products') {
 
     $sql = "SELECT p.*, u.name_en AS unit_name_en, u.name_ur AS unit_name_ur, u.symbol AS unit_symbol, 
             u.conversion_factor, u.allow_decimal, u.base_unit_id,
+            bu.symbol AS base_unit_symbol, bu.name_en AS base_unit_name_en, bu.name_ur AS base_unit_name_ur,
+            bu.allow_decimal AS base_allow_decimal,
             c.name_en AS category_name_en, c.name_ur AS category_name_ur
             FROM products p
             LEFT JOIN units u ON p.unit_id = u.id
+            LEFT JOIN units bu ON u.base_unit_id = bu.id
             LEFT JOIN categories c ON p.category_id = c.id
             $where
             ORDER BY $order_by LIMIT 40";
@@ -61,8 +64,12 @@ if ($action === 'search_products') {
             'unit_id' => (int)$p['unit_id'],
             'unit_name' => $lang === 'ur' ? ($p['unit_name_ur'] ?: $p['unit_name_en']) : $p['unit_name_en'],
             'unit_symbol' => $p['unit_symbol'],
+            'base_unit_id' => (int)($p['base_unit_id'] ?? 0),
+            'base_unit_symbol' => $p['base_unit_symbol'] ?? '',
+            'base_unit_name' => $lang === 'ur' ? ($p['base_unit_name_ur'] ?: ($p['base_unit_name_en'] ?? '')) : ($p['base_unit_name_en'] ?? ''),
+            'base_allow_decimal' => (int)($p['base_allow_decimal'] ?? 1),
             'allow_decimal' => (int)$p['allow_decimal'],
-            'conversion_factor' => (float)$p['conversion_factor'],
+            'conversion_factor' => (float)($p['conversion_factor'] ?: 1),
             'has_batch_expiry' => (int)$p['has_batch_expiry']
         ];
     }
@@ -171,26 +178,32 @@ if ($action === 'save_sale') {
             $qty = (float)$item['qty'];
             $price = (float)$item['price'];
             $cost = (float)($item['cost_price'] ?? 0);
+            $unit_mode = ($item['unit_mode'] ?? 'main') === 'base' ? 'base' : 'main';
             $item_discount = (float)($item['discount'] ?? 0);
             $item_subtotal = (float)$item['subtotal'];
 
             // Enforce minimum sale price, stock check (when negative stock is disabled), and verify purchase_price
             $allow_negative_stock = (get_setting('allow_negative_stock', '0') === '1');
-            $prod_check = db_fetch_one("SELECT current_stock, min_sale_price, purchase_price, name_en, name_ur FROM products WHERE id = $product_id FOR UPDATE");
-            if (!$allow_negative_stock && $prod_check && (float)$prod_check['current_stock'] + 0.0001 < $qty) {
+            $prod_check = db_fetch_one("SELECT p.current_stock, p.min_sale_price, p.purchase_price, p.name_en, p.name_ur, u.conversion_factor, u.base_unit_id
+                                        FROM products p LEFT JOIN units u ON p.unit_id = u.id WHERE p.id = $product_id FOR UPDATE");
+            $conv_factor = ($prod_check && (float)$prod_check['conversion_factor'] > 0) ? (float)$prod_check['conversion_factor'] : 1.0;
+            $is_base_sale = ($unit_mode === 'base' && $prod_check && (int)$prod_check['base_unit_id'] > 0 && $conv_factor > 1);
+
+            // Deduct quantity in product's main unit (convert base-unit qty by dividing by conversion_factor)
+            $stock_deduct_qty = $is_base_sale ? round($qty / $conv_factor, 4) : $qty;
+            $effective_min_price = ($is_base_sale && $prod_check['min_sale_price'] > 0) ? round((float)$prod_check['min_sale_price'] / $conv_factor, 2) : (float)($prod_check['min_sale_price'] ?? 0);
+
+            if (!$allow_negative_stock && $prod_check && (float)$prod_check['current_stock'] + 0.0001 < $stock_deduct_qty) {
                 $pname_disp = $prod_check['name_ur'] ?: $prod_check['name_en'];
                 throw new Exception("اسٹاک ناکافی ہے ($pname_disp — موجودہ اسٹاک: " . (float)$prod_check['current_stock'] . ")");
             }
-            if ($prod_check && (float)$prod_check['min_sale_price'] > 0 && $price < (float)$prod_check['min_sale_price']) {
+            if ($prod_check && $effective_min_price > 0 && $price < $effective_min_price) {
                 $pname_disp = $prod_check['name_ur'] ?: $prod_check['name_en'];
-                throw new Exception("کم از کم ریٹ (" . format_currency($prod_check['min_sale_price']) . ") سے کم پر فروخت ممکن نہیں: $pname_disp");
+                throw new Exception("کم از کم ریٹ (" . format_currency($effective_min_price) . ") سے کم پر فروخت ممکن نہیں: $pname_disp");
             }
             if ($cost <= 0 && $prod_check) {
-                $cost = (float)$prod_check['purchase_price'];
+                $cost = $is_base_sale ? round((float)$prod_check['purchase_price'] / $conv_factor, 4) : (float)$prod_check['purchase_price'];
             }
-
-            // Deduct quantity in product's own unit (matches product_form & purchase_create)
-            $stock_deduct_qty = $qty;
 
             // Insert sale item
             $sql_item = "INSERT INTO sale_items (sale_id, product_id, product_name, unit_name, quantity, unit_price, cost_price, discount, subtotal) 

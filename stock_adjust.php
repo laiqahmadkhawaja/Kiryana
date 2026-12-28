@@ -14,16 +14,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $product_id = (int)($_POST['product_id'] ?? 0);
     $adjust_type = $_POST['adjust_type'] ?? 'adjustment_damage'; // adjustment_damage, adjustment_expired, adjustment_physical
     $mode = $_POST['mode'] ?? 'decrease'; // decrease or increase
-    $qty = (float)($_POST['quantity'] ?? 0);
+    $raw_qty = (float)($_POST['quantity'] ?? 0);
+    $qty_unit = $_POST['qty_unit'] ?? 'main';
     $notes = trim($_POST['notes'] ?? '');
 
-    if ($product_id <= 0 || $qty <= 0) {
+    if ($product_id <= 0 || $raw_qty <= 0) {
         $err = "Please select a product and enter a valid quantity! درست پراڈکٹ اور مقدار درج کریں۔";
     } else {
-        $product = db_fetch_one("SELECT * FROM products WHERE id = $product_id");
+        $product = db_fetch_one("SELECT p.*, u.conversion_factor, u.base_unit_id, u.symbol AS unit_symbol, bu.symbol AS base_symbol
+                                 FROM products p LEFT JOIN units u ON p.unit_id = u.id LEFT JOIN units bu ON u.base_unit_id = bu.id
+                                 WHERE p.id = $product_id");
         if (!$product) {
             $err = "Product not found!";
         } else {
+            $factor = ((int)$product['base_unit_id'] > 0 && (float)$product['conversion_factor'] > 1) ? (float)$product['conversion_factor'] : 1.0;
+            $qty = ($qty_unit === 'base' && $factor > 1) ? round($raw_qty / $factor, 4) : $raw_qty;
+            if ($qty_unit === 'base' && $factor > 1) {
+                $unit_note = "[$raw_qty {$product['base_symbol']} = $qty {$product['unit_symbol']}]";
+                $notes = trim($notes ? "$notes $unit_note" : $unit_note);
+            }
             $user_id = (int)$_SESSION['user_id'];
             $cost_price = (float)$product['purchase_price'];
 
@@ -57,7 +66,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$products = db_fetch_all("SELECT p.*, u.symbol AS unit_symbol FROM products p LEFT JOIN units u ON p.unit_id = u.id WHERE p.status = 'active' ORDER BY p.name_en ASC");
+$products = db_fetch_all("SELECT p.*, u.symbol AS unit_symbol, u.conversion_factor, bu.symbol AS base_symbol 
+                          FROM products p 
+                          LEFT JOIN units u ON p.unit_id = u.id 
+                          LEFT JOIN units bu ON u.base_unit_id = bu.id 
+                          WHERE p.status = 'active' ORDER BY p.name_en ASC");
 
 // Recent adjustments
 $recent_adjustments = db_fetch_all("SELECT sl.*, p.name_ur, p.name_en, u.full_name AS user_name, un.symbol AS unit_symbol 
@@ -100,9 +113,17 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <label class="form-label fw-bold small">پراڈکٹ منتخب کریں *</label>
                         <select name="product_id" id="adjProductSelect" class="form-select form-select-lg" data-searchable="true" required onchange="updateStockHint()">
                             <option value="">منتخب کریں...</option>
-                            <?php foreach ($products as $p): ?>
-                                <option value="<?php echo $p['id']; ?>" data-stock="<?php echo $p['current_stock']; ?>" data-unit="<?php echo $p['unit_symbol']; ?>" <?php echo $pre_product_id == $p['id'] ? 'selected' : ''; ?>>
-                                    <?php echo htmlspecialchars($lang === 'ur' ? ($p['name_ur'] ?: $p['name_en']) : $p['name_en']); ?> (موجودہ: <?php echo number_format($p['current_stock'], 2) . ' ' . $p['unit_symbol']; ?>)
+                            <?php foreach ($products as $p):
+                                $has_base = !empty($p['base_symbol']) && (float)$p['conversion_factor'] > 1;
+                                $base_stk = $has_base ? ((float)$p['current_stock'] * (float)$p['conversion_factor']) : 0;
+                            ?>
+                                <option value="<?php echo $p['id']; ?>"
+                                        data-stock="<?php echo $p['current_stock']; ?>"
+                                        data-unit="<?php echo htmlspecialchars($p['unit_symbol']); ?>"
+                                        data-base-unit="<?php echo htmlspecialchars($p['base_symbol'] ?? ''); ?>"
+                                        data-factor="<?php echo (float)($p['conversion_factor'] ?? 1); ?>"
+                                        <?php echo $pre_product_id == $p['id'] ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($lang === 'ur' ? ($p['name_ur'] ?: $p['name_en']) : $p['name_en']); ?> (موجودہ: <?php echo number_format($p['current_stock'], 2) . ' ' . $p['unit_symbol']; ?><?php echo $has_base ? ' / ' . number_format($base_stk, 2) . ' ' . $p['base_symbol'] : ''; ?>)
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -135,7 +156,14 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                     <div class="mb-3">
                         <label class="form-label fw-bold small">مقدار (Quantity) *</label>
-                        <input type="number" step="0.01" min="0.01" name="quantity" class="form-control form-control-lg fw-bold" placeholder="0.00" required>
+                        <div class="input-group input-group-lg">
+                            <input type="number" step="0.001" min="0.001" name="quantity" id="adjQtyInput" class="form-control fw-bold" placeholder="0.00" required oninput="updateAdjConversion()">
+                            <select name="qty_unit" id="adjQtyUnit" class="form-select" style="max-width: 120px;" data-searchable="false" onchange="updateAdjConversion()">
+                                <option value="main" id="adjOptMain">Main</option>
+                                <option value="base" id="adjOptBase" style="display:none;">Base</option>
+                            </select>
+                        </div>
+                        <div class="form-text small" id="adjConvPreview"></div>
                     </div>
 
                     <div class="mb-3">
@@ -209,10 +237,54 @@ function updateStockHint() {
     const sel = document.getElementById('adjProductSelect');
     const opt = sel.options[sel.selectedIndex];
     const hint = document.getElementById('adjStockHint');
+    const unitSel = document.getElementById('adjQtyUnit');
+    const optMain = document.getElementById('adjOptMain');
+    const optBase = document.getElementById('adjOptBase');
+
     if (opt && opt.dataset.stock) {
-        hint.innerHTML = `<span class="text-muted">موجودہ اسٹاک: <strong>${opt.dataset.stock} ${opt.dataset.unit}</strong></span>`;
+        const unit = opt.dataset.unit || '';
+        const baseUnit = opt.dataset.baseUnit || '';
+        const factor = parseFloat(opt.dataset.factor) || 1;
+        const hasBase = baseUnit && factor > 1;
+        const baseStk = hasBase ? (parseFloat(opt.dataset.stock) * factor) : 0;
+
+        hint.innerHTML = `<span class="text-muted">موجودہ اسٹاک: <strong>${opt.dataset.stock} ${unit}</strong>${hasBase ? ` (${(Math.round(baseStk * 100) / 100)} ${baseUnit})` : ''}</span>`;
+        if (optMain && optBase && unitSel) {
+            optMain.textContent = unit || 'Main';
+            if (hasBase) {
+                optBase.textContent = baseUnit;
+                optBase.style.display = '';
+            } else {
+                optBase.style.display = 'none';
+                unitSel.value = 'main';
+            }
+        }
     } else {
         hint.innerHTML = '';
+    }
+    updateAdjConversion();
+}
+
+function updateAdjConversion() {
+    const sel = document.getElementById('adjProductSelect');
+    const opt = sel.options[sel.selectedIndex];
+    const prev = document.getElementById('adjConvPreview');
+    const qtyInp = document.getElementById('adjQtyInput');
+    const unitSel = document.getElementById('adjQtyUnit');
+    if (!opt || !prev || !qtyInp || !unitSel) return;
+
+    const unit = opt.dataset.unit || '';
+    const baseUnit = opt.dataset.baseUnit || '';
+    const factor = parseFloat(opt.dataset.factor) || 1;
+    const qty = parseFloat(qtyInp.value) || 0;
+    if (baseUnit && factor > 1 && qty > 0) {
+        if (unitSel.value === 'base') {
+            prev.innerHTML = `تبدیلی: <strong>${qty} ${baseUnit} = ${(Math.round((qty / factor) * 10000) / 10000)} ${unit}</strong>`;
+        } else {
+            prev.innerHTML = `تبدیلی: <strong>${qty} ${unit} = ${(Math.round((qty * factor) * 100) / 100)} ${baseUnit}</strong>`;
+        }
+    } else {
+        prev.innerHTML = '';
     }
 }
 updateStockHint();

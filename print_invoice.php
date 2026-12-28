@@ -485,22 +485,23 @@ $footer_note = get_setting('receipt_footer', 'تبدیلی یا واپسی 3 د�
         <?php endif; ?>
     </table>
 
-    <!-- Items Table (Row 1: Item Name + Qty | Row 2: Rate + Total) -->
+    <!-- Items Table (Row 1: Qty + Unit + Item Name from Right | Row 2: Rate + Total) -->
     <table class="items-table">
         <thead>
             <tr>
-                <th class="text-start" style="width: 68%;">آئٹم / ریٹ</th>
-                <th class="text-end" style="width: 32%;">تعداد / رقم</th>
+                <th class="text-start" style="width: 68%;">تعداد / آئٹم</th>
+                <th class="text-end" style="width: 32%;">ریٹ / رقم</th>
             </tr>
         </thead>
         <tbody>
-            <?php foreach ($items as $idx => $it): ?>
+            <?php foreach ($items as $it):
+                $q_val = (float)$it['quantity'];
+                $q_fmt = (floor($q_val) == $q_val) ? number_format($q_val, 0) : rtrim(rtrim(number_format($q_val, 3), '0'), '.');
+            ?>
                 <tr>
-                    <td class="text-start fw-bold" style="padding: 4px 1px 1px; font-size: 1.02em;">
-                        <?php echo ($idx + 1) . '. ' . htmlspecialchars($it['product_name']); ?>
-                    </td>
-                    <td class="text-end fw-bold" style="padding: 4px 1px 1px; white-space: nowrap;">
-                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block;"><?php echo number_format($it['quantity'], 2); ?> <?php echo htmlspecialchars($it['unit_name']); ?></span>
+                    <td colspan="2" class="text-start fw-bold" style="padding: 4px 1px 1px; font-size: 1.04em;">
+                        <span dir="ltr" style="unicode-bidi: isolate; display: inline-block; margin-left: 6px;"><?php echo $q_fmt . ' ' . htmlspecialchars($it['unit_name']); ?></span>
+                        <?php echo htmlspecialchars($it['product_name']); ?>
                     </td>
                 </tr>
                 <tr style="border-bottom: 1px dashed #000000;">

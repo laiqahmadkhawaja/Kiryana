@@ -240,15 +240,20 @@ function renderProductGrid(products) {
         return;
     }
 
-    grid.innerHTML = currentGridProducts.map((p, idx) => `
+    grid.innerHTML = currentGridProducts.map((p, idx) => {
+        const hasBase = p.base_unit_symbol && parseFloat(p.conversion_factor) > 1;
+        const baseStockVal = hasBase ? (parseFloat(p.current_stock) * parseFloat(p.conversion_factor)) : 0;
+        const baseStockFmt = hasBase ? (Math.round(baseStockVal * 100) / 100) : 0;
+        return `
         <div class="product-pos-card shadow-sm ${idx === highlightedGridIndex ? 'pos-card-selected' : ''}" data-grid-index="${idx}" onclick="selectGridProduct(${idx})">
             <div class="pos-card-name" title="${p.name}">${p.name}</div>
             <div class="pos-card-price">Rs. ${parseFloat(p.current_price).toFixed(2)}</div>
             <div class="pos-card-stock">
                 اسٹاک: <span class="${p.current_stock <= 0 ? 'text-danger fw-bold' : 'text-success'}">${p.current_stock} ${p.unit_symbol}</span>
+                ${hasBase ? `<div class="text-muted" style="font-size: 0.7rem;">(${baseStockFmt} ${p.base_unit_symbol})</div>` : ''}
             </div>
         </div>
-    `).join('');
+    `;}).join('');
 }
 
 function selectGridProduct(idx) {
@@ -302,6 +307,14 @@ function updateGridHighlight() {
     });
 }
 
+function getItemMainQty(item, qtyVal) {
+    const conv = parseFloat(item.conversion_factor) || 1;
+    if (item.unit_mode === 'base' && conv > 1) {
+        return qtyVal / conv;
+    }
+    return qtyVal;
+}
+
 // Add Item to Cart
 function addToCart(product) {
     const allowNeg = (typeof ALLOW_NEGATIVE_STOCK !== 'undefined' && ALLOW_NEGATIVE_STOCK);
@@ -312,13 +325,13 @@ function addToCart(product) {
         return;
     }
 
-    const existingIndex = cart.findIndex(item => item.product_id === product.id);
+    const existingIndex = cart.findIndex(item => item.product_id === product.id && (item.unit_mode || 'main') === 'main');
     let targetIndex;
 
     if (existingIndex > -1) {
         const nextQty = cart[existingIndex].qty + 1;
-        if (!allowNeg && nextQty > availStock) {
-            showToast(`${product.name}: موجودہ اسٹاک (${availStock}) سے زیادہ مقدار ممکن نہیں!`, "error");
+        if (!allowNeg && getItemMainQty(cart[existingIndex], nextQty) > availStock + 0.0001) {
+            showToast(`${product.name}: موجودہ اسٹاک (${availStock} ${product.unit_symbol}) سے زیادہ مقدار ممکن نہیں!`, "error");
             return;
         }
         cart[existingIndex].qty = nextQty;
@@ -328,6 +341,7 @@ function addToCart(product) {
     } else {
         const price = parseFloat(product.current_price);
         const initQty = (!allowNeg && availStock < 1) ? availStock : 1;
+        const conv = parseFloat(product.conversion_factor) || 1;
         cart.push({
             product_id: product.id,
             code: product.code,
@@ -338,12 +352,22 @@ function addToCart(product) {
             wholesale_price: parseFloat(product.wholesale_price),
             min_sale_price: parseFloat(product.min_sale_price) || 0,
             cost_price: parseFloat(product.purchase_price),
+            main_price: price,
+            main_retail_price: parseFloat(product.retail_price),
+            main_wholesale_price: parseFloat(product.wholesale_price),
+            main_min_sale_price: parseFloat(product.min_sale_price) || 0,
+            main_cost_price: parseFloat(product.purchase_price),
+            main_allow_decimal: product.allow_decimal,
+            main_unit_symbol: product.unit_symbol,
+            base_unit_symbol: product.base_unit_symbol || '',
+            base_allow_decimal: product.base_allow_decimal || 1,
+            unit_mode: 'main',
             stock: availStock,
             qty: initQty,
             unit_id: product.unit_id,
             unit_symbol: product.unit_symbol,
             allow_decimal: product.allow_decimal,
-            conversion_factor: product.conversion_factor || 1,
+            conversion_factor: conv,
             discount: 0,
             subtotal: initQty * price
         });
@@ -352,17 +376,21 @@ function addToCart(product) {
 
     renderCartTable();
     playBeep();
-    focusCartField(targetIndex, 'qty');
+    const addedItem = cart[targetIndex];
+    const hasUnitChoice = addedItem && addedItem.base_unit_symbol && addedItem.conversion_factor > 1;
+    focusCartField(targetIndex, hasUnitChoice ? 'unit' : 'qty');
 }
 
 function focusCartField(index, type) {
     setTimeout(() => {
-        const cls = type === 'rate' ? '.rate-input' : '.qty-input';
+        const cls = type === 'unit' ? '.unit-select' : (type === 'rate' ? '.rate-input' : '.qty-input');
         const el = document.querySelector(`#cartTableBody ${cls}[data-index="${index}"]`);
         if (el) {
             el.scrollIntoView({ block: 'nearest' });
             el.focus();
-            try { el.select(); } catch (err) {}
+            if (typeof el.select === 'function') {
+                try { el.select(); } catch (err) {}
+            }
         }
     }, 10);
 }
@@ -387,7 +415,13 @@ function renderCartTable() {
             <td>
                 <div class="fw-bold small text-truncate" style="max-width: 145px;">${item.name}</div>
                 <div class="d-flex align-items-center gap-1 mt-1" style="font-size: 0.74rem;">
-                    <span class="text-secondary">${item.unit_symbol} | Rs.</span>
+                    ${item.base_unit_symbol && item.conversion_factor > 1 ? `
+                        <select data-index="${index}" class="form-select form-select-sm fw-bold text-center unit-select" style="width: auto; min-width: 48px; padding: 2px 8px !important; font-size: 0.74rem; background-image: none !important; appearance: none; -webkit-appearance: none;" data-searchable="false" onchange="switchCartUnit(${index}, this.value)" onkeydown="handleUnitKeydown(event, ${index})" title="اکائی تبدیل کریں">
+                            <option value="main" ${item.unit_mode !== 'base' ? 'selected' : ''}>${item.main_unit_symbol}</option>
+                            <option value="base" ${item.unit_mode === 'base' ? 'selected' : ''}>${item.base_unit_symbol}</option>
+                        </select>
+                    ` : `<span class="text-secondary">${item.unit_symbol}</span>`}
+                    <span class="text-secondary">| Rs.</span>
                     <input type="number" step="0.01" min="${item.min_sale_price > 0 ? item.min_sale_price : 0}"
                            data-index="${index}"
                            class="form-control form-control-sm py-1 px-2 fw-bold text-primary rate-input"
@@ -421,6 +455,28 @@ function renderCartTable() {
     calculateCartTotals();
 }
 
+// Switch Cart Item Unit (Main Pack Unit <-> Base Unit)
+function switchCartUnit(index, mode) {
+    const item = cart[index];
+    if (!item || !item.base_unit_symbol || item.conversion_factor <= 1) return;
+    const conv = parseFloat(item.conversion_factor) || 1;
+    const isBase = (mode === 'base');
+    item.unit_mode = isBase ? 'base' : 'main';
+    item.unit_symbol = isBase ? item.base_unit_symbol : item.main_unit_symbol;
+    item.allow_decimal = isBase ? item.base_allow_decimal : item.main_allow_decimal;
+
+    const div = isBase ? conv : 1;
+    item.retail_price = Math.round((item.main_retail_price / div) * 100) / 100;
+    item.wholesale_price = Math.round((item.main_wholesale_price / div) * 100) / 100;
+    item.min_sale_price = Math.round((item.main_min_sale_price / div) * 100) / 100;
+    item.cost_price = item.main_cost_price / div;
+    item.price = currentPricingTier === 'wholesale' && item.wholesale_price > 0 ? item.wholesale_price : item.retail_price;
+    item.subtotal = (item.qty * item.price) - item.discount;
+
+    renderCartTable();
+    focusCartField(index, 'qty');
+}
+
 // Change Quantity (+ / -)
 function changeQty(index, delta) {
     if (cart[index]) {
@@ -430,8 +486,9 @@ function changeQty(index, delta) {
             removeFromCart(index);
             return;
         }
-        if (!allowNeg && typeof cart[index].stock === 'number' && newQty > cart[index].stock) {
-            showToast(`${cart[index].name}: موجودہ اسٹاک (${cart[index].stock}) سے زیادہ مقدار ممکن نہیں!`, "error");
+        if (!allowNeg && typeof cart[index].stock === 'number' && getItemMainQty(cart[index], newQty) > cart[index].stock + 0.0001) {
+            const maxInUnit = cart[index].unit_mode === 'base' ? (cart[index].stock * cart[index].conversion_factor) : cart[index].stock;
+            showToast(`${cart[index].name}: موجودہ اسٹاک (${Math.round(maxInUnit * 100) / 100} ${cart[index].unit_symbol}) سے زیادہ مقدار ممکن نہیں!`, "error");
             return;
         }
         cart[index].qty = Math.round(newQty * 1000) / 1000;
@@ -449,8 +506,9 @@ function setQty(index, value, keepFocus = false) {
     }
     if (cart[index]) {
         const allowNeg = (typeof ALLOW_NEGATIVE_STOCK !== 'undefined' && ALLOW_NEGATIVE_STOCK);
-        if (!allowNeg && typeof cart[index].stock === 'number' && val > cart[index].stock) {
-            showToast(`${cart[index].name}: موجودہ اسٹاک (${cart[index].stock}) سے زیادہ مقدار ممکن نہیں!`, "error");
+        if (!allowNeg && typeof cart[index].stock === 'number' && getItemMainQty(cart[index], val) > cart[index].stock + 0.0001) {
+            const maxInUnit = cart[index].unit_mode === 'base' ? (cart[index].stock * cart[index].conversion_factor) : cart[index].stock;
+            showToast(`${cart[index].name}: موجودہ اسٹاک (${Math.round(maxInUnit * 100) / 100} ${cart[index].unit_symbol}) سے زیادہ مقدار ممکن نہیں!`, "error");
             renderCartTable();
             return false;
         }
@@ -463,6 +521,13 @@ function setQty(index, value, keepFocus = false) {
         return true;
     }
     return false;
+}
+
+function handleUnitKeydown(e, index) {
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        focusCartField(index, 'qty');
+    }
 }
 
 function handleQtyKeydown(e, index) {

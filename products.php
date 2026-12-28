@@ -41,11 +41,12 @@ if ($stock_status === 'low') {
     $where .= " AND p.current_stock <= 0";
 }
 
-$sql = "SELECT p.*, c.name_en AS cat_en, c.name_ur AS cat_ur, b.name_en AS brand_en, u.symbol AS unit_symbol 
+$sql = "SELECT p.*, c.name_en AS cat_en, c.name_ur AS cat_ur, b.name_en AS brand_en, u.symbol AS unit_symbol, u.conversion_factor, bu.symbol AS base_symbol 
         FROM products p 
         LEFT JOIN categories c ON p.category_id = c.id 
         LEFT JOIN brands b ON p.brand_id = b.id 
         LEFT JOIN units u ON p.unit_id = u.id 
+        LEFT JOIN units bu ON u.base_unit_id = bu.id 
         $where 
         ORDER BY p.id DESC";
 $products = db_fetch_all($sql);
@@ -166,6 +167,11 @@ require_once __DIR__ . '/includes/sidebar.php';
                                     <span class="fw-bold <?php echo $p['current_stock'] <= 0 ? 'text-danger' : ($p['current_stock'] <= $p['alert_quantity'] ? 'text-warning-emphasis' : 'text-dark'); ?>">
                                         <?php echo number_format($p['current_stock'], 2) . ' ' . $p['unit_symbol']; ?>
                                     </span>
+                                    <?php if (!empty($p['base_symbol']) && (float)$p['conversion_factor'] > 1): ?>
+                                        <div class="text-muted" style="font-size: 0.72rem;">
+                                            (<?php echo number_format((float)$p['current_stock'] * (float)$p['conversion_factor'], 2) . ' ' . htmlspecialchars($p['base_symbol']); ?>)
+                                        </div>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="text-center">
                                     <?php if ($p['current_stock'] <= 0): ?>
