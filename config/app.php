@@ -155,3 +155,24 @@ function recalculate_supplier_ledger($supplier_id) {
     $conn->query("UPDATE suppliers SET current_balance = $final_bal WHERE id = $sid");
     return $final_bal;
 }
+
+/**
+ * Return the active favourite/default payment account ID.
+ */
+function get_default_account_id($accounts = null) {
+    $default_id = (int)get_setting('default_payment_account_id', 0);
+    if ($accounts === null) {
+        $accounts = db_fetch_all("SELECT id, account_type FROM accounts WHERE status = 'active' ORDER BY account_type ASC, id ASC");
+    }
+    foreach ($accounts as $acc) {
+        if ((int)$acc['id'] === $default_id) {
+            return $default_id;
+        }
+    }
+    foreach ($accounts as $acc) {
+        if (($acc['account_type'] ?? '') === 'cash') {
+            return (int)$acc['id'];
+        }
+    }
+    return !empty($accounts) ? (int)$accounts[0]['id'] : 1;
+}

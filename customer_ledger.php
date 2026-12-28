@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     verify_csrf();
 
     $amount = (float)($_POST['amount'] ?? 0);
-    $account_id = (int)($_POST['account_id'] ?? 1);
+    $account_id = (int)($_POST['account_id'] ?? get_default_account_id());
     $pay_date = $_POST['pay_date'] ?? date('Y-m-d');
     $notes = trim($_POST['notes'] ?? '');
     $ref_no = trim($_POST['ref_no'] ?? ('RCV-' . date('Ymd-His')));
@@ -503,9 +503,10 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                     <div class="mb-3">
                         <label class="form-label fw-bold small">کس اکاؤنٹ میں جمع کیا گیا؟ *</label>
+                        <?php $default_acc_id = get_default_account_id($accounts); ?>
                         <select name="account_id" class="form-select" required>
                             <?php foreach ($accounts as $acc): ?>
-                                <option value="<?php echo $acc['id']; ?>" <?php echo $acc['account_type'] == 'cash' ? 'selected' : ''; ?>>
+                                <option value="<?php echo $acc['id']; ?>" <?php echo (int)$acc['id'] === $default_acc_id ? 'selected' : ''; ?>>
                                     <?php echo htmlspecialchars($acc['account_name']); ?> (موجودہ: <?php echo format_currency($acc['current_balance']); ?>)
                                 </option>
                             <?php endforeach; ?>

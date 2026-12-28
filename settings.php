@@ -23,7 +23,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'receipt_header' => trim($_POST['receipt_header'] ?? ''),
         'receipt_footer' => trim($_POST['receipt_footer'] ?? ''),
         'low_stock_threshold' => (int)($_POST['low_stock_threshold'] ?? 10),
-        'allow_negative_stock' => isset($_POST['allow_negative_stock']) ? '1' : '0'
+        'allow_negative_stock' => isset($_POST['allow_negative_stock']) ? '1' : '0',
+        'default_payment_account_id' => (int)($_POST['default_payment_account_id'] ?? get_default_account_id())
     ];
 
     foreach ($settings_to_update as $k => $v) {
@@ -116,6 +117,22 @@ require_once __DIR__ . '/includes/sidebar.php';
                 <div class="col-12">
                     <label class="form-label fw-bold small">رسید کے نیچے واپسی پالیسی (Footer Return Policy)</label>
                     <input type="text" name="receipt_footer" class="form-control" value="<?php echo htmlspecialchars(get_setting('receipt_footer')); ?>">
+                </div>
+
+                <?php
+                    $all_accounts = db_fetch_all("SELECT id, account_name, account_type FROM accounts WHERE status = 'active' ORDER BY account_type ASC, id ASC");
+                    $fav_acc_id = get_default_account_id($all_accounts);
+                ?>
+                <div class="col-12 col-md-6">
+                    <label class="form-label fw-bold small">پسندیدہ / ڈیفالٹ ادائیگی اکاؤنٹ (Favourite Default Account)</label>
+                    <select name="default_payment_account_id" class="form-select fw-semibold">
+                        <?php foreach ($all_accounts as $acc): ?>
+                            <option value="<?php echo $acc['id']; ?>" <?php echo (int)$acc['id'] === $fav_acc_id ? 'selected' : ''; ?>>
+                                <?php echo htmlspecialchars($acc['account_name']); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <div class="form-text">یہ اکاؤنٹ سیل، خریداری، وصولی، ادائیگی اور اخراجات میں خودکار منتخب رہے گا۔</div>
                 </div>
 
                 <!-- Stock Alerts & Policies -->

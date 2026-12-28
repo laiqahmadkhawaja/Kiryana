@@ -385,9 +385,10 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                     <div class="mb-3">
                         <label class="form-label fw-bold small">کس اکاؤنٹ میں جمع ہوا؟ *</label>
+                        <?php $default_acc_id = get_default_account_id($accounts); ?>
                         <select name="pay_account_id" class="form-select" required>
                             <?php foreach ($accounts as $acc): ?>
-                                <option value="<?php echo $acc['id']; ?>" <?php echo $acc['account_type'] == 'cash' ? 'selected' : ''; ?>>
+                                <option value="<?php echo $acc['id']; ?>" <?php echo (int)$acc['id'] === $default_acc_id ? 'selected' : ''; ?>>
                                     <?php echo htmlspecialchars($acc['account_name']); ?>
                                 </option>
                             <?php endforeach; ?>

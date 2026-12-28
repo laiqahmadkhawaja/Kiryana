@@ -14,7 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
     $is_edit = ($_POST['action'] === 'edit_expense');
     $expense_id = (int)($_POST['expense_id'] ?? 0);
     $category_id = (int)($_POST['category_id'] ?? 0);
-    $account_id = (int)($_POST['account_id'] ?? 1);
+    $account_id = (int)($_POST['account_id'] ?? get_default_account_id());
     $amount = round((float)($_POST['amount'] ?? 0), 2);
     $expense_date = $_POST['expense_date'] ?? date('Y-m-d');
     $description = trim($_POST['description'] ?? '');
@@ -322,9 +322,10 @@ require_once __DIR__ . '/includes/sidebar.php';
 
                     <div class="mb-3">
                         <label class="form-label fw-bold small">کس اکاؤنٹ سے ادا کیا؟ *</label>
+                        <?php $default_acc_id = get_default_account_id($accounts); ?>
                         <select name="account_id" class="form-select" required>
                             <?php foreach ($accounts as $acc): ?>
-                                <option value="<?php echo $acc['id']; ?>" <?php echo $acc['account_type'] == 'cash' ? 'selected' : ''; ?>>
+                                <option value="<?php echo $acc['id']; ?>" <?php echo (int)$acc['id'] === $default_acc_id ? 'selected' : ''; ?>>
                                     <?php echo htmlspecialchars($acc['account_name']); ?> (موجودہ: <?php echo format_currency($acc['current_balance']); ?>)
                                 </option>
                             <?php endforeach; ?>

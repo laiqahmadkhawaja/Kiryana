@@ -45,7 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && in_array
     $loose_returns = $_POST['loose_returns'] ?? [];
     $replace_items = $_POST['replace_items'] ?? [];
     $refund_type = $_POST['refund_type'] ?? 'cash'; // cash or credit_khata
-    $account_id = (int)($_POST['account_id'] ?? 1);
+    $account_id = (int)($_POST['account_id'] ?? get_default_account_id());
     $reason = trim($_POST['reason'] ?? '');
     $loose_customer_id = (int)($_POST['customer_id'] ?? 0);
 
@@ -280,6 +280,7 @@ $recent_returns = db_fetch_all("SELECT sr.*, c.name AS cust_name, u.full_name AS
                                ORDER BY sr.id DESC LIMIT 20");
 
 $accounts = db_fetch_all("SELECT * FROM accounts WHERE status = 'active' ORDER BY account_type ASC");
+$default_acc_id = get_default_account_id($accounts);
 $all_products = db_fetch_all("SELECT p.id, p.name_ur, p.name_en, p.retail_price, p.current_stock, u.symbol AS unit_symbol 
                               FROM products p LEFT JOIN units u ON p.unit_id = u.id WHERE p.status = 'active' ORDER BY p.name_en ASC");
 $all_customers = db_fetch_all("SELECT id, name, phone FROM customers WHERE status = 'active' ORDER BY name ASC");
@@ -457,7 +458,7 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <label class="form-label fw-bold small">اکاؤنٹ (Cash / Bank)</label>
                         <select name="account_id" class="form-select">
                             <?php foreach ($accounts as $acc): ?>
-                                <option value="<?php echo $acc['id']; ?>"><?php echo htmlspecialchars($acc['account_name']); ?></option>
+                                <option value="<?php echo $acc['id']; ?>" <?php echo (int)$acc['id'] === $default_acc_id ? 'selected' : ''; ?>><?php echo htmlspecialchars($acc['account_name']); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -516,7 +517,7 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <label class="form-label fw-bold small">اکاؤنٹ (Account)</label>
                         <select name="account_id" class="form-select">
                             <?php foreach ($accounts as $acc): ?>
-                                <option value="<?php echo $acc['id']; ?>"><?php echo htmlspecialchars($acc['account_name']); ?></option>
+                                <option value="<?php echo $acc['id']; ?>" <?php echo (int)$acc['id'] === $default_acc_id ? 'selected' : ''; ?>><?php echo htmlspecialchars($acc['account_name']); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>

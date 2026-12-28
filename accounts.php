@@ -414,7 +414,7 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <label class="form-label fw-bold small">کس اکاؤنٹ سے رقم نکالنی ہے؟ (From) *</label>
                         <select name="from_account_id" class="form-select" required>
                             <?php foreach ($accounts as $acc): ?>
-                                <option value="<?php echo $acc['id']; ?>">
+                                <option value="<?php echo $acc['id']; ?>" <?php echo (int)$acc['id'] === (int)$default_acc_id ? 'selected' : ''; ?>>
                                     <?php echo htmlspecialchars($acc['account_name']); ?> (موجودہ: <?php echo format_currency($acc['current_balance']); ?>)
                                 </option>
                             <?php endforeach; ?>
