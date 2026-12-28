@@ -535,24 +535,28 @@ function openAddAccountModal() {
     document.getElementById('accModalTitle').innerText = 'نیا اکاؤنٹ شامل کریں';
     document.getElementById('modalAccId').value = '0';
     document.getElementById('accName').value = '';
-    document.getElementById('accType').value = 'bank';
+    const accTypeEl = document.getElementById('accType');
+    if (typeof syncSearchableSelect === 'function') syncSearchableSelect(accTypeEl, 'bank');
+    else accTypeEl.value = 'bank';
     document.getElementById('accInitial').value = '0.00';
     document.getElementById('accInitial').disabled = false;
     document.getElementById('accBank').value = '';
     document.getElementById('accNum').value = '';
-    new bootstrap.Modal(document.getElementById('accountModal')).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('accountModal')).show();
 }
 
 function openEditAccountModal(a) {
     document.getElementById('accModalTitle').innerText = 'اکاؤنٹ ترمیم کریں';
     document.getElementById('modalAccId').value = a.id;
     document.getElementById('accName').value = a.account_name;
-    document.getElementById('accType').value = a.account_type;
+    const accTypeEl = document.getElementById('accType');
+    if (typeof syncSearchableSelect === 'function') syncSearchableSelect(accTypeEl, a.account_type || 'bank');
+    else accTypeEl.value = a.account_type || 'bank';
     document.getElementById('accInitial').value = a.current_balance;
     document.getElementById('accInitial').disabled = true;
     document.getElementById('accBank').value = a.bank_name;
     document.getElementById('accNum').value = a.account_number;
-    new bootstrap.Modal(document.getElementById('accountModal')).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('accountModal')).show();
 }
 </script>
 
