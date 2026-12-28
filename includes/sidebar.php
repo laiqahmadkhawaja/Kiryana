@@ -117,6 +117,12 @@ $current_page = basename($_SERVER['PHP_SELF']);
 
         <li class="sidebar-heading"><?php echo __('reports'); ?> و منافع</li>
         <li>
+            <a href="reports_daily.php" class="<?php echo $current_page == 'reports_daily.php' ? 'active' : ''; ?>">
+                <i class="bi bi-journal-bookmark-fill"></i>
+                <span>روزنامچہ (Daily Cash Book)</span>
+            </a>
+        </li>
+        <li>
             <a href="reports_profit.php" class="<?php echo $current_page == 'reports_profit.php' ? 'active' : ''; ?>">
                 <i class="bi bi-graph-up-arrow"></i>
                 <span><?php echo __('gross_profit'); ?> و نفع</span>
@@ -126,6 +132,18 @@ $current_page = basename($_SERVER['PHP_SELF']);
             <a href="reports_sales.php" class="<?php echo $current_page == 'reports_sales.php' ? 'active' : ''; ?>">
                 <i class="bi bi-bar-chart"></i>
                 <span>فروخت کی رپورٹس</span>
+            </a>
+        </li>
+        <li>
+            <a href="reports_khata.php" class="<?php echo $current_page == 'reports_khata.php' ? 'active' : ''; ?>">
+                <i class="bi bi-clock-history"></i>
+                <span>ادھار ایجنگ (Khata Aging)</span>
+            </a>
+        </li>
+        <li>
+            <a href="reports_business.php" class="<?php echo $current_page == 'reports_business.php' ? 'active' : ''; ?>">
+                <i class="bi bi-pie-chart-fill"></i>
+                <span>خریداری و اسٹاک تجزیہ</span>
             </a>
         </li>
         <li>

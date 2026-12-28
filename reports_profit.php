@@ -23,7 +23,7 @@ if ($period === 'today') {
     $to_date = date('Y-m-d');
 } else {
     if (empty($from_date)) $from_date = date('Y-m-01');
-    if (!empty($to_date)) $to_date = date('Y-m-d');
+    if (empty($to_date)) $to_date = date('Y-m-d');
 }
 
 // 1. Gross Sales & Discounts
