@@ -46,8 +46,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 if (db_query($sql)) {
                     $new_id = $conn->insert_id;
                     if ($opening_balance > 0) {
-                        db_query("INSERT INTO supplier_ledger (supplier_id, transaction_type, reference_no, credit, balance_after, notes) 
-                                  VALUES ($new_id, 'opening', 'OPENING-BAL', $opening_balance, $opening_balance, 'ابتدائی بقایا کھاتہ')");
+                        db_query("INSERT INTO supplier_ledger (supplier_id, transaction_type, reference_no, debit, credit, balance_after, notes) 
+                                  VALUES ($new_id, 'opening', 'OPENING-BAL', 0.00, $opening_balance, $opening_balance, 'ابتدائی بقایا کھاتہ')");
+                    } elseif ($opening_balance < 0) {
+                        $abs_op = abs($opening_balance);
+                        db_query("INSERT INTO supplier_ledger (supplier_id, transaction_type, reference_no, debit, credit, balance_after, notes) 
+                                  VALUES ($new_id, 'opening', 'OPENING-BAL', $abs_op, 0.00, $opening_balance, 'ابتدائی ایڈوانس کھاتہ')");
                     }
                     $msg = "New supplier registered! نیا سپلائر شامل ہو گیا۔";
                 }

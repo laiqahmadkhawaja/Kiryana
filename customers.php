@@ -47,6 +47,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                     if ($opening_balance > 0) {
                         db_query("INSERT INTO customer_ledger (customer_id, transaction_type, reference_no, debit, credit, balance_after, notes) 
                                   VALUES ($new_id, 'opening', 'OPENING-BAL', $opening_balance, 0.00, $opening_balance, 'ابتدائی ادھار کھاتہ')");
+                    } elseif ($opening_balance < 0) {
+                        $abs_op = abs($opening_balance);
+                        db_query("INSERT INTO customer_ledger (customer_id, transaction_type, reference_no, debit, credit, balance_after, notes) 
+                                  VALUES ($new_id, 'opening', 'OPENING-BAL', 0.00, $abs_op, $opening_balance, 'ابتدائی ایڈوانس کھاتہ')");
                     }
                     $msg = "New customer account opened! نیا گاہک کھاتہ بن گیا۔";
                 }
