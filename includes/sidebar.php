@@ -37,6 +37,12 @@ $current_page = basename($_SERVER['PHP_SELF']);
             </a>
         </li>
         <li>
+            <a href="stock_ledger.php" class="<?php echo $current_page == 'stock_ledger.php' ? 'active' : ''; ?>">
+                <i class="bi bi-journal-check"></i>
+                <span>اسٹاک لیجر (Stock Ledger)</span>
+            </a>
+        </li>
+        <li>
             <a href="units.php" class="<?php echo $current_page == 'units.php' ? 'active' : ''; ?>">
                 <i class="bi bi-rulers"></i>
                 <span><?php echo __('units'); ?></span>
