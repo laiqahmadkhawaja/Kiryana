@@ -25,13 +25,19 @@ $today_credit_sales = (float)$sales_row['credit_sales'];
 $purchases_row = db_fetch_one("SELECT COALESCE(SUM(grand_total), 0) AS total_purchases FROM purchases WHERE purchase_date = '$today'");
 $today_purchases = (float)$purchases_row['total_purchases'];
 
-// 3. Today's Cost of Goods Sold (COGS) & Gross Profit
+// 3. Today's Cost of Goods Sold (COGS) & Gross Profit (net of today's returns)
 $cogs_row = db_fetch_one("SELECT COALESCE(SUM(si.quantity * si.cost_price), 0) AS total_cogs 
     FROM sale_items si 
     JOIN sales s ON si.sale_id = s.id 
     WHERE DATE(s.created_at) = '$today' AND s.status = 'completed'");
-$today_cogs = (float)$cogs_row['total_cogs'];
-$today_gross_profit = $today_sales - $today_cogs;
+$ret_row = db_fetch_one("SELECT COALESCE(SUM(total_refund), 0) AS total_returns FROM sales_returns WHERE DATE(created_at) = '$today'");
+$ret_cogs_row = db_fetch_one("SELECT COALESCE(SUM(sri.quantity * sri.cost_price), 0) AS ret_cogs
+    FROM sales_return_items sri
+    JOIN sales_returns sr ON sri.return_id = sr.id
+    WHERE DATE(sr.created_at) = '$today'");
+$today_returns = $ret_row ? (float)$ret_row['total_returns'] : 0.0;
+$today_cogs = (float)$cogs_row['total_cogs'] - ($ret_cogs_row ? (float)$ret_cogs_row['ret_cogs'] : 0.0);
+$today_gross_profit = ($today_sales - $today_returns) - $today_cogs;
 
 // 4. Today's Supplier Bonus Profit & Expenses
 $today_supplier_bonus = 0.0;

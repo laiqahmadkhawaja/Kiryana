@@ -93,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $qty = (float)$oi['quantity'];
                     $conn->query("UPDATE products SET current_stock = current_stock - $qty WHERE id = $pid");
                 }
+                $conn->query("DELETE FROM stock_ledger WHERE reference_id = $edit_id AND transaction_type = 'purchase'");
 
                 // Reverse old account & open shift
                 if ($old_paid > 0 && $old_acc_id > 0) {

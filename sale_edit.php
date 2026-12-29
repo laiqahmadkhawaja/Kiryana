@@ -101,6 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $conn->query("UPDATE products SET current_stock = current_stock + $restore_qty WHERE id = $pid");
                         }
                     }
+                    $conn->query("DELETE FROM stock_ledger WHERE reference_id = $sale_id AND transaction_type = 'sale'");
 
                     // 2. Reverse old account balances (split or single)
                     $split_rows = db_fetch_all("SELECT * FROM sale_payments WHERE sale_id = $sale_id");
