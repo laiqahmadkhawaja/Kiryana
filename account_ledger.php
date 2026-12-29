@@ -402,17 +402,27 @@ if ($account_id > 0) {
         else $total_out += $e['amount'];
     }
 
+    // Sort newest first (before flow filter so running balance stays exact)
+    usort($entries, function ($a, $b) {
+        return strcmp($b['tx_date'], $a['tx_date']);
+    });
+
+    // Compute running balance after each transaction (when viewing up to today)
+    if ($to_date === '') {
+        $cursor_bal = (float)$account['current_balance'];
+        foreach ($entries as &$e) {
+            $e['running_balance'] = round($cursor_bal, 2);
+            $cursor_bal += ($e['flow'] === 'in') ? -$e['amount'] : $e['amount'];
+        }
+        unset($e);
+    }
+
     // Apply flow filter
     if ($flow === 'in' || $flow === 'out') {
         $entries = array_values(array_filter($entries, function ($e) use ($flow) {
             return $e['flow'] === $flow;
         }));
     }
-
-    // Sort newest first
-    usort($entries, function ($a, $b) {
-        return strcmp($b['tx_date'], $a['tx_date']);
-    });
 }
 
 require_once __DIR__ . '/includes/header.php';
@@ -549,13 +559,14 @@ require_once __DIR__ . '/includes/sidebar.php';
                         <th>تفصیل</th>
                         <th class="text-end text-success">آمد (In +)</th>
                         <th class="text-end text-danger">خرچ (Out -)</th>
+                        <th class="text-end text-primary">بیلنس (Balance)</th>
                         <th class="text-center">ایکشن / ایڈٹ</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($entries)): ?>
                         <tr>
-                            <td colspan="7" class="text-center py-5 text-muted">
+                            <td colspan="8" class="text-center py-5 text-muted">
                                 اس اکاؤنٹ میں منتخب فلٹر کے مطابق کوئی لین دین موجود نہیں ہے۔
                             </td>
                         </tr>
@@ -571,6 +582,9 @@ require_once __DIR__ . '/includes/sidebar.php';
                                 </td>
                                 <td class="text-end fw-bold text-danger">
                                     <?php echo $e['flow'] === 'out' ? '-' . format_currency($e['amount']) : '-'; ?>
+                                </td>
+                                <td class="text-end fw-bold <?php echo isset($e['running_balance']) ? ($e['running_balance'] >= 0 ? 'text-primary' : 'text-danger') : 'text-muted'; ?>">
+                                    <?php echo isset($e['running_balance']) ? format_currency($e['running_balance']) : '-'; ?>
                                 </td>
                                 <td class="text-center">
                                     <?php if (!empty($e['is_opening'])): ?>
