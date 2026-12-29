@@ -63,6 +63,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 }
             }
 
+            // 3b. Reverse linked driver/bilty freight payment & expense
+            $freight_paid = (float)($pur['freight_paid'] ?? 0);
+            $freight_acc = (int)($pur['freight_account_id'] ?? 0);
+            if ($freight_paid > 0 && $freight_acc > 0) {
+                $conn->query("UPDATE accounts SET current_balance = current_balance + $freight_paid WHERE id = $freight_acc");
+                if ($freight_acc === 1) {
+                    $conn->query("UPDATE shifts SET cash_expenses = GREATEST(0, cash_expenses - $freight_paid) WHERE status = 'open' AND DATE(start_time) = DATE('" . db_escape($pur['created_at']) . "')");
+                }
+            }
+            $inv_esc = db_escape($invoice_no);
+            $conn->query("DELETE FROM expenses WHERE reference_no = 'BILTY-$inv_esc'");
+
             // 4. Reverse supplier ledger & recalculate balance
             $conn->query("DELETE FROM supplier_ledger WHERE supplier_id = $supplier_id AND reference_id = $purchase_id AND transaction_type IN ('purchase', 'payment')");
             recalculate_supplier_ledger($supplier_id);

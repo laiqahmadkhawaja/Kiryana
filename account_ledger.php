@@ -363,6 +363,39 @@ if ($account_id > 0) {
         }
     }
 
+    // Calculate raw totals before opening balance & flow filter
+    $raw_in = 0.0;
+    $raw_out = 0.0;
+    foreach ($entries as $e) {
+        if ($e['flow'] === 'in') $raw_in += $e['amount'];
+        else $raw_out += $e['amount'];
+    }
+
+    // Include Opening / Initial Balance when viewing full unfiltered ledger
+    $opening_bal = (float)($account['initial_balance'] ?? 0);
+    if ($from_date === '' && $to_date === '') {
+        if (abs($opening_bal) < 0.01) {
+            $implied = round((float)$account['current_balance'] - ($raw_in - $raw_out), 2);
+            if (abs($implied) >= 0.01) {
+                $opening_bal = $implied;
+            }
+        }
+        if (abs($opening_bal) >= 0.01) {
+            $entries[] = [
+                'tx_date' => $account['created_at'] ?: '1970-01-01 00:00:00',
+                'flow'    => $opening_bal >= 0 ? 'in' : 'out',
+                'type'    => 'ابتدائی بیلنس (Opening)',
+                'badge'   => 'bg-secondary',
+                'ref_no'  => 'OPENING',
+                'details' => 'اکاؤنٹ کا ابتدائی / سابقہ بیلنس',
+                'amount'  => abs($opening_bal),
+                'is_opening' => true,
+                'edit_url' => '',
+                'edit_label' => ''
+            ];
+        }
+    }
+
     // Calculate totals before flow filter
     foreach ($entries as $e) {
         if ($e['flow'] === 'in') $total_in += $e['amount'];
@@ -462,6 +495,9 @@ require_once __DIR__ . '/includes/sidebar.php';
             <div class="card-body p-3">
                 <div class="small fw-bold">موجودہ بیلنس (<?php echo htmlspecialchars($account['account_name']); ?>)</div>
                 <h4 class="fw-bold mb-0 mt-1"><?php echo format_currency($account['current_balance']); ?></h4>
+                <?php if (isset($opening_bal) && abs($opening_bal) >= 0.01): ?>
+                    <div class="small mt-1 opacity-75">ابتدائی بیلنس: <?php echo format_currency($opening_bal); ?></div>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -537,7 +573,9 @@ require_once __DIR__ . '/includes/sidebar.php';
                                     <?php echo $e['flow'] === 'out' ? '-' . format_currency($e['amount']) : '-'; ?>
                                 </td>
                                 <td class="text-center">
-                                    <?php if (!empty($e['adj_id'])): ?>
+                                    <?php if (!empty($e['is_opening'])): ?>
+                                        <span class="text-muted small">ابتدائی بیلنس</span>
+                                    <?php elseif (!empty($e['adj_id'])): ?>
                                         <form method="POST" action="account_ledger.php?id=<?php echo $account_id; ?>" class="d-inline" onsubmit="return confirm('کیا آپ واقعی یہ ایڈجسٹمنٹ انٹری حذف کر کے بیلنس بحال کرنا چاہتے ہیں؟');">
                                             <?php echo csrf_field(); ?>
                                             <input type="hidden" name="action" value="delete_adjustment">

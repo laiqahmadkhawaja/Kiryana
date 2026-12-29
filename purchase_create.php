@@ -25,10 +25,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $supplier_inv_no = trim($_POST['supplier_inv_no'] ?? '');
     $purchase_date = $_POST['purchase_date'] ?? date('Y-m-d');
     $subtotal = (float)($_POST['subtotal'] ?? 0);
-    $discount = (float)($_POST['discount'] ?? 0);
-    $grand_total = (float)($_POST['grand_total'] ?? 0);
-    $paid_amount = (float)($_POST['paid_amount'] ?? 0);
-    $payment_account_id = (int)($_POST['payment_account_id'] ?? 1);
+    $advance_tax = max(0, round((float)($_POST['advance_tax'] ?? 0), 2));
+    $discount = max(0, round((float)($_POST['discount'] ?? 0), 2));
+    $freight_rebate = max(0, round((float)($_POST['freight_rebate'] ?? 0), 2));
+    $grand_total = max(0, round($subtotal + $advance_tax - $discount - $freight_rebate, 2));
+    $paid_amount = max(0, round((float)($_POST['paid_amount'] ?? 0), 2));
+    $payment_account_id = (int)($_POST['payment_account_id'] ?? get_default_account_id());
+    $bilty_no = trim($_POST['bilty_no'] ?? '');
+    $freight_paid = max(0, round((float)($_POST['freight_paid'] ?? 0), 2));
+    $freight_account_id = (int)($_POST['freight_account_id'] ?? get_default_account_id());
     $notes = trim($_POST['notes'] ?? '');
     $items = $_POST['items'] ?? [];
 
@@ -97,6 +102,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
 
+                // Reverse old driver/bilty freight expense & account
+                $old_freight_paid = (float)($old_p['freight_paid'] ?? 0);
+                $old_freight_acc = (int)($old_p['freight_account_id'] ?? 0);
+                if ($old_freight_paid > 0 && $old_freight_acc > 0) {
+                    $conn->query("UPDATE accounts SET current_balance = current_balance + $old_freight_paid WHERE id = $old_freight_acc");
+                    if ($old_freight_acc === 1) {
+                        $conn->query("UPDATE shifts SET cash_expenses = GREATEST(0, cash_expenses - $old_freight_paid) WHERE status = 'open' AND DATE(start_time) = DATE('" . db_escape($old_p['created_at']) . "')");
+                    }
+                }
+                $conn->query("DELETE FROM expenses WHERE reference_no = 'BILTY-$inv_esc'");
+
                 // Remove old supplier ledger entries for this purchase
                 $conn->query("DELETE FROM supplier_ledger WHERE supplier_id = $old_supp_id AND reference_id = $edit_id AND transaction_type IN ('purchase', 'payment')");
                 if ($old_supp_id !== $supplier_id) {
@@ -104,21 +120,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 // Update purchase header & replace items
+                $bilty_esc = db_escape($bilty_no);
                 $conn->query("UPDATE purchases SET supplier_id = $supplier_id, supplier_invoice_no = '$s_inv_esc', purchase_date = '$date_esc',
-                              subtotal = $subtotal, discount = $discount, grand_total = $grand_total, paid_amount = $paid_amount,
-                              balance_amount = $balance_amount, payment_account_id = $payment_account_id, payment_type = '$payment_type', notes = '$notes_esc'
+                              subtotal = $subtotal, advance_tax = $advance_tax, discount = $discount, freight_rebate = $freight_rebate,
+                              grand_total = $grand_total, paid_amount = $paid_amount, balance_amount = $balance_amount,
+                              payment_account_id = $payment_account_id, payment_type = '$payment_type',
+                              freight_paid = $freight_paid, freight_account_id = $freight_account_id, bilty_no = '$bilty_esc',
+                              notes = '$notes_esc'
                               WHERE id = $edit_id");
                 $conn->query("DELETE FROM purchase_items WHERE purchase_id = $edit_id");
                 $purchase_id = $edit_id;
             } else {
                 $invoice_no = generate_purchase_no();
                 $inv_esc = db_escape($invoice_no);
+                $bilty_esc = db_escape($bilty_no);
 
                 // 1. Insert Purchase Record
                 $sql_p = "INSERT INTO purchases (invoice_no, supplier_id, supplier_invoice_no, purchase_date, 
-                          subtotal, discount, grand_total, paid_amount, balance_amount, payment_account_id, payment_type, notes, created_by) 
+                          subtotal, advance_tax, discount, freight_rebate, grand_total, paid_amount, balance_amount,
+                          payment_account_id, payment_type, freight_paid, freight_account_id, bilty_no, notes, created_by) 
                           VALUES ('$inv_esc', $supplier_id, '$s_inv_esc', '$date_esc', 
-                          $subtotal, $discount, $grand_total, $paid_amount, $balance_amount, $payment_account_id, '$payment_type', '$notes_esc', $user_id)";
+                          $subtotal, $advance_tax, $discount, $freight_rebate, $grand_total, $paid_amount, $balance_amount,
+                          $payment_account_id, '$payment_type', $freight_paid, $freight_account_id, '$bilty_esc', '$notes_esc', $user_id)";
                 if (!$conn->query($sql_p)) {
                     throw new Exception("Error creating purchase invoice: " . $conn->error);
                 }
@@ -159,6 +182,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($shift && $payment_account_id == 1) {
                     $conn->query("UPDATE shifts SET cash_supplier_payments = cash_supplier_payments + $paid_amount WHERE id = " . $shift['id']);
                 }
+            }
+
+            // 3b. Record Driver / Bilty Freight Paid (deduct from freight_account_id + log Expense)
+            if ($freight_paid > 0 && $freight_account_id > 0) {
+                $conn->query("UPDATE accounts SET current_balance = current_balance - $freight_paid WHERE id = $freight_account_id");
+                $shift = get_active_shift();
+                $shift_id = $shift ? (int)$shift['id'] : 0;
+                if ($shift_id > 0 && $freight_account_id == 1) {
+                    $conn->query("UPDATE shifts SET cash_expenses = cash_expenses + $freight_paid WHERE id = $shift_id");
+                }
+
+                $f_cat = db_fetch_one("SELECT id FROM expense_categories WHERE name_en LIKE '%Freight%' OR name_en LIKE '%Transport%' OR name_ur LIKE '%کرایہ%' ORDER BY id ASC LIMIT 1");
+                if (!$f_cat) {
+                    $conn->query("INSERT INTO expense_categories (name_en, name_ur, status) VALUES ('Transport / Freight', 'کرایہ / بلٹی', 'active')");
+                    $f_cat_id = $conn->insert_id;
+                } else {
+                    $f_cat_id = (int)$f_cat['id'];
+                }
+                $f_desc = db_escape("خریداری بل #$inv_esc کرایہ / بلٹی" . ($bilty_no ? " (Bilty #$bilty_no)" : ""));
+                $conn->query("INSERT INTO expenses (category_id, account_id, shift_id, amount, expense_date, description, reference_no, created_by) 
+                              VALUES ($f_cat_id, $freight_account_id, $shift_id, $freight_paid, '$date_esc', '$f_desc', 'BILTY-$inv_esc', $user_id)");
             }
 
             // 4. Update Supplier Payable Balance & Ledger
@@ -335,7 +379,36 @@ require_once __DIR__ . '/includes/sidebar.php';
             <div class="row g-4 align-items-center">
                 <div class="col-12 col-md-6">
                     <label class="form-label fw-bold small">ریمارکس / رسیپٹ نوٹ</label>
-                    <textarea name="notes" class="form-control" rows="3" placeholder="بل کے بارے میں کوئی ضروری نوٹ..."><?php echo htmlspecialchars($edit_purchase['notes'] ?? ''); ?></textarea>
+                    <textarea name="notes" class="form-control mb-3" rows="3" placeholder="بل کے بارے میں کوئی ضروری نوٹ..."><?php echo htmlspecialchars($edit_purchase['notes'] ?? ''); ?></textarea>
+
+                    <!-- Driver / Bilty Freight Section -->
+                    <div class="p-3 rounded-3 border bg-warning-subtle">
+                        <div class="fw-bold small text-dark mb-2">
+                            <i class="bi bi-truck me-1"></i> بلٹی / ڈرائیور کرایہ ادائیگی (Transport / Bilty Freight)
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6 col-sm-4">
+                                <label class="form-label small mb-1">بلٹی نمبر</label>
+                                <input type="text" name="bilty_no" class="form-control form-control-sm" placeholder="Bilty #" value="<?php echo htmlspecialchars($edit_purchase['bilty_no'] ?? ''); ?>">
+                            </div>
+                            <div class="col-6 col-sm-4">
+                                <label class="form-label small mb-1">ڈرائیور کو کرایہ (Rs.)</label>
+                                <input type="number" step="0.01" min="0" name="freight_paid" class="form-control form-control-sm fw-bold text-danger" value="<?php echo htmlspecialchars($edit_purchase['freight_paid'] ?? '0.00'); ?>">
+                            </div>
+                            <div class="col-12 col-sm-4">
+                                <label class="form-label small mb-1">کرایہ اکاؤنٹ</label>
+                                <select name="freight_account_id" class="form-select form-select-sm">
+                                    <?php foreach ($accounts as $acc): ?>
+                                        <?php $f_sel = $edit_purchase && !empty($edit_purchase['freight_account_id']) ? ($edit_purchase['freight_account_id'] == $acc['id']) : ($has_default_acc ? ((int)$acc['id'] === $default_acc_id) : ($acc['account_type'] == 'cash')); ?>
+                                        <option value="<?php echo $acc['id']; ?>" <?php echo $f_sel ? 'selected' : ''; ?>>
+                                            <?php echo htmlspecialchars($acc['account_name']); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-text small">ڈرائیور کو دیا گیا کرایہ منتخب اکاؤنٹ اور اخراجات (کرایہ / بلٹی) میں خودکار درج ہو جائے گا۔</div>
+                    </div>
                 </div>
 
                 <div class="col-12 col-md-6">
@@ -347,8 +420,18 @@ require_once __DIR__ . '/includes/sidebar.php';
                         </div>
 
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="text-muted">ڈسکاؤنٹ / رعایت:</span>
-                            <input type="number" step="0.01" name="discount" id="pDiscount" class="form-control form-control-sm text-end" style="width: 110px;" value="<?php echo htmlspecialchars($edit_purchase['discount'] ?? '0.00'); ?>" oninput="calcPurchaseTotals()">
+                            <span class="text-muted">ایڈوانس ٹیکس (+ Adv. Tax):</span>
+                            <input type="number" step="0.01" min="0" name="advance_tax" id="pAdvTax" class="form-control form-control-sm text-end text-primary fw-semibold" style="width: 120px;" value="<?php echo htmlspecialchars($edit_purchase['advance_tax'] ?? '0.00'); ?>" oninput="calcPurchaseTotals()">
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-muted">ڈسکاؤنٹ / رعایت (- Disc):</span>
+                            <input type="number" step="0.01" min="0" name="discount" id="pDiscount" class="form-control form-control-sm text-end" style="width: 120px;" value="<?php echo htmlspecialchars($edit_purchase['discount'] ?? '0.00'); ?>" oninput="calcPurchaseTotals()">
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-muted">کمپنی کرایہ ریبیٹ (- Rebate):</span>
+                            <input type="number" step="0.01" min="0" name="freight_rebate" id="pRebate" class="form-control form-control-sm text-end text-success fw-semibold" style="width: 120px;" value="<?php echo htmlspecialchars($edit_purchase['freight_rebate'] ?? '0.00'); ?>" oninput="calcPurchaseTotals()">
                         </div>
 
                         <div class="d-flex justify-content-between border-top pt-2 mb-3">
@@ -474,8 +557,10 @@ function calcPurchaseTotals() {
         }
     }
 
+    const advTax = parseFloat(document.getElementById('pAdvTax')?.value) || 0;
     const discount = parseFloat(document.getElementById('pDiscount').value) || 0;
-    const grandTotal = Math.max(0, subtotal - discount);
+    const rebate = parseFloat(document.getElementById('pRebate')?.value) || 0;
+    const grandTotal = Math.max(0, subtotal + advTax - discount - rebate);
     const paid = parseFloat(document.getElementById('pPaidAmount').value) || 0;
     const balance = Math.max(0, grandTotal - paid);
 
