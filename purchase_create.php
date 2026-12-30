@@ -20,6 +20,13 @@ if ($edit_id > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
 
+    if (!function_exists('kiryana_column_exists')) {
+        require_once __DIR__ . '/config/migrate.php';
+    }
+    if (!kiryana_column_exists('purchases', 'advance_tax')) {
+        run_system_migrations();
+    }
+
     $edit_id = (int)($_POST['edit_id'] ?? 0);
     $supplier_id = (int)($_POST['supplier_id'] ?? 0);
     $supplier_inv_no = trim($_POST['supplier_inv_no'] ?? '');
@@ -264,9 +271,15 @@ require_once __DIR__ . '/includes/sidebar.php';
         </h4>
         <div class="text-muted small">ہول سیلر سے خریدا گیا مال اسٹاک میں شامل کریں اور کھاتہ اپ ڈیٹ کریں</div>
     </div>
-    <a href="purchases.php" class="btn btn-outline-secondary">
-        <i class="bi bi-arrow-left me-1"></i> خریداری لسٹ پر جائیں
-    </a>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-warning fw-bold position-relative" onclick="openHeldPurchasesModal()">
+            <i class="bi bi-pause-circle me-1"></i> ہولڈ بلز
+            <span class="badge bg-danger ms-1" id="heldPurBadge" style="display:none;">0</span>
+        </button>
+        <a href="purchases.php" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> خریداری لسٹ پر جائیں
+        </a>
+    </div>
 </div>
 
 <?php if ($msg_error): ?>
@@ -377,7 +390,7 @@ require_once __DIR__ . '/includes/sidebar.php';
     <!-- Totals & Payment Summary -->
     <div class="card border-0 shadow-sm rounded-3">
         <div class="card-body p-4">
-            <div class="row g-4 align-items-center">
+            <div class="row g-4 align-items-start">
                 <div class="col-12 col-md-6">
                     <label class="form-label fw-bold small">ریمارکس / رسیپٹ نوٹ</label>
                     <textarea name="notes" class="form-control mb-3" rows="3" placeholder="بل کے بارے میں کوئی ضروری نوٹ..."><?php echo htmlspecialchars($edit_purchase['notes'] ?? ''); ?></textarea>
@@ -452,7 +465,12 @@ require_once __DIR__ . '/includes/sidebar.php';
                         </div>
                     </div>
 
-                    <div class="mt-3 text-end">
+                    <div class="mt-3 d-flex justify-content-end gap-2 flex-wrap">
+                        <?php if (!$edit_purchase): ?>
+                        <button type="button" class="btn btn-outline-warning btn-lg fw-bold px-4" onclick="holdPurchaseBill()">
+                            <i class="bi bi-pause-fill me-1"></i> ہولڈ کریں (F8)
+                        </button>
+                        <?php endif; ?>
                         <button type="submit" class="btn btn-success btn-lg fw-bold px-5 shadow-sm">
                             <i class="bi bi-check-circle-fill me-1"></i> خریداری محفوظ کریں (Save / F4)
                         </button>
@@ -462,6 +480,34 @@ require_once __DIR__ . '/includes/sidebar.php';
         </div>
     </div>
 </form>
+
+<!-- Held Purchase Bills Modal -->
+<div class="modal fade" id="heldPurchasesModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content shadow border-0">
+            <div class="modal-header bg-warning text-dark py-3">
+                <h5 class="modal-title fw-bold"><i class="bi bi-pause-circle me-2"></i> روکے گئے خریداری بلز (Held Purchase Bills)</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light small">
+                            <tr>
+                                <th>وقت</th>
+                                <th>سپلائر</th>
+                                <th class="text-center">اشیاء</th>
+                                <th class="text-end">کل بل</th>
+                                <th class="text-center">کارروائی</th>
+                            </tr>
+                        </thead>
+                        <tbody id="heldPurchasesBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 
 <script>
 const productsData = <?php echo json_encode($products); ?>;
@@ -787,9 +833,186 @@ document.addEventListener("DOMContentLoaded", function() {
             e.preventDefault();
             const form = document.getElementById('purchaseForm');
             if (form) form.requestSubmit();
+        } else if (e.key === 'F8') {
+            e.preventDefault();
+            holdPurchaseBill();
         }
     });
+
+    updateHeldPurBadge();
 });
+
+const HELD_PUR_KEY = 'kiryana_held_purchases_v1';
+
+function getHeldPurchases() {
+    try {
+        return JSON.parse(localStorage.getItem(HELD_PUR_KEY) || '[]');
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveHeldPurchases(list) {
+    localStorage.setItem(HELD_PUR_KEY, JSON.stringify(list));
+    updateHeldPurBadge();
+}
+
+function updateHeldPurBadge() {
+    const list = getHeldPurchases();
+    const badge = document.getElementById('heldPurBadge');
+    if (badge) {
+        badge.textContent = list.length;
+        badge.style.display = list.length > 0 ? 'inline-block' : 'none';
+    }
+}
+
+function holdPurchaseBill() {
+    const items = [];
+    for (let i = 1; i <= rowCount; i++) {
+        const sel = document.getElementById(`prod_${i}`);
+        const qtyEl = document.getElementById(`qty_${i}`);
+        const costEl = document.getElementById(`cost_${i}`);
+        if (sel && sel.value) {
+            items.push({
+                product_id: sel.value,
+                quantity: parseFloat(qtyEl?.value) || 1,
+                unit_price: parseFloat(costEl?.value) || 0
+            });
+        }
+    }
+    if (items.length === 0) {
+        alert('ہولڈ کرنے کے لیے کم از کم ایک پراڈکٹ شامل کریں!');
+        return;
+    }
+
+    const suppSel = document.getElementById('suppSelect');
+    const suppName = suppSel && suppSel.selectedIndex > 0 ? suppSel.options[suppSel.selectedIndex].text.trim() : 'سپلائر منتخب نہیں';
+    const form = document.getElementById('purchaseForm');
+
+    const draft = {
+        id: Date.now(),
+        saved_at: new Date().toLocaleString(),
+        supplier_id: suppSel ? suppSel.value : '',
+        supplier_name: suppName,
+        supplier_inv_no: form.querySelector('[name="supplier_inv_no"]')?.value || '',
+        purchase_date: form.querySelector('[name="purchase_date"]')?.value || '',
+        payment_account_id: form.querySelector('[name="payment_account_id"]')?.value || '',
+        notes: form.querySelector('[name="notes"]')?.value || '',
+        bilty_no: form.querySelector('[name="bilty_no"]')?.value || '',
+        freight_paid: form.querySelector('[name="freight_paid"]')?.value || '0.00',
+        freight_account_id: form.querySelector('[name="freight_account_id"]')?.value || '',
+        advance_tax: document.getElementById('pAdvTax')?.value || '0.00',
+        discount: document.getElementById('pDiscount')?.value || '0.00',
+        freight_rebate: document.getElementById('pRebate')?.value || '0.00',
+        paid_amount: document.getElementById('pPaidAmount')?.value || '0.00',
+        grand_total: parseFloat(document.getElementById('inputGrandTotal')?.value) || 0,
+        items: items
+    };
+
+    const list = getHeldPurchases();
+    list.unshift(draft);
+    saveHeldPurchases(list);
+    resetPurchaseDraftForm();
+}
+
+function resetPurchaseDraftForm() {
+    const form = document.getElementById('purchaseForm');
+    const suppSel = document.getElementById('suppSelect');
+    if (typeof syncSearchableSelect === 'function') syncSearchableSelect(suppSel, '');
+    else if (suppSel) suppSel.value = '';
+    showSupplierBalance();
+
+    ['supplier_inv_no', 'notes', 'bilty_no'].forEach(n => {
+        const el = form.querySelector(`[name="${n}"]`);
+        if (el) el.value = '';
+    });
+    ['freight_paid', 'advance_tax', 'discount', 'freight_rebate', 'paid_amount'].forEach(n => {
+        const el = form.querySelector(`[name="${n}"]`);
+        if (el) el.value = '0.00';
+    });
+
+    document.getElementById('purchaseItemsBody').innerHTML = '';
+    rowCount = 0;
+    addPurchaseRow();
+    calcPurchaseTotals();
+}
+
+function openHeldPurchasesModal() {
+    const list = getHeldPurchases();
+    const tbody = document.getElementById('heldPurchasesBody');
+    if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">کوئی ہولڈ خریداری بل موجود نہیں ہے۔</td></tr>';
+    } else {
+        tbody.innerHTML = list.map((h, idx) => `
+            <tr>
+                <td class="small text-muted">${h.saved_at}</td>
+                <td class="fw-bold">${h.supplier_name}</td>
+                <td class="text-center"><span class="badge bg-secondary">${h.items.length}</span></td>
+                <td class="text-end fw-bold text-primary">Rs. ${parseFloat(h.grand_total).toFixed(2)}</td>
+                <td class="text-center">
+                    <button type="button" class="btn btn-sm btn-success fw-bold me-1" onclick="restoreHeldPurchase(${idx})">بحال کریں</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteHeldPurchase(${idx})"><i class="bi bi-trash"></i></button>
+                </td>
+            </tr>
+        `).join('');
+    }
+    new bootstrap.Modal(document.getElementById('heldPurchasesModal')).show();
+}
+
+function restoreHeldPurchase(idx) {
+    const list = getHeldPurchases();
+    const draft = list[idx];
+    if (!draft) return;
+
+    const form = document.getElementById('purchaseForm');
+    const suppSel = document.getElementById('suppSelect');
+    if (typeof syncSearchableSelect === 'function') syncSearchableSelect(suppSel, draft.supplier_id || '');
+    else if (suppSel) suppSel.value = draft.supplier_id || '';
+    showSupplierBalance();
+
+    const setField = (name, val) => {
+        const el = form.querySelector(`[name="${name}"]`);
+        if (el) el.value = val ?? '';
+    };
+    setField('supplier_inv_no', draft.supplier_inv_no);
+    setField('purchase_date', draft.purchase_date);
+    setField('notes', draft.notes);
+    setField('bilty_no', draft.bilty_no);
+    setField('freight_paid', draft.freight_paid);
+    setField('advance_tax', draft.advance_tax);
+    setField('discount', draft.discount);
+    setField('freight_rebate', draft.freight_rebate);
+    setField('paid_amount', draft.paid_amount);
+
+    const payAccEl = form.querySelector('[name="payment_account_id"]');
+    if (payAccEl && draft.payment_account_id) {
+        if (typeof syncSearchableSelect === 'function') syncSearchableSelect(payAccEl, draft.payment_account_id);
+        else payAccEl.value = draft.payment_account_id;
+    }
+    const frAccEl = form.querySelector('[name="freight_account_id"]');
+    if (frAccEl && draft.freight_account_id) {
+        if (typeof syncSearchableSelect === 'function') syncSearchableSelect(frAccEl, draft.freight_account_id);
+        else frAccEl.value = draft.freight_account_id;
+    }
+
+    document.getElementById('purchaseItemsBody').innerHTML = '';
+    rowCount = 0;
+    draft.items.forEach(it => addPurchaseRow(it));
+    calcPurchaseTotals();
+
+    list.splice(idx, 1);
+    saveHeldPurchases(list);
+    const modalEl = document.getElementById('heldPurchasesModal');
+    const bsModal = bootstrap.Modal.getInstance(modalEl);
+    if (bsModal) bsModal.hide();
+}
+
+function deleteHeldPurchase(idx) {
+    const list = getHeldPurchases();
+    list.splice(idx, 1);
+    saveHeldPurchases(list);
+    openHeldPurchasesModal();
+}
 </script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
