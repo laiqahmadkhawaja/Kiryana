@@ -144,14 +144,14 @@ require_once __DIR__ . '/includes/sidebar.php';
                             <tr>
                                 <td class="text-muted small"><?php echo $i + 1; ?></td>
                                 <td>
-                                    <div class="fw-bold"><?php echo htmlspecialchars($p['name_ur'] ?: $p['name_en']); ?></div>
-                                    <div class="text-muted small"><?php echo htmlspecialchars($p['name_en']); ?></div>
+                                    <div class="fw-bold"><?php echo htmlspecialchars(($p['name_ur'] ?: $p['name_en']) ?? ''); ?></div>
+                                    <div class="text-muted small"><?php echo htmlspecialchars($p['name_en'] ?? ''); ?></div>
                                 </td>
                                 <td>
-                                    <code><?php echo htmlspecialchars($p['barcode'] ?: $p['code']); ?></code>
+                                    <code><?php echo htmlspecialchars(($p['barcode'] ?: $p['code']) ?? ''); ?></code>
                                 </td>
                                 <td class="small">
-                                    <?php echo htmlspecialchars($lang === 'ur' ? ($p['cat_ur'] ?: $p['cat_en']) : $p['cat_en']); ?>
+                                    <?php echo htmlspecialchars(($lang === 'ur' ? ($p['cat_ur'] ?: $p['cat_en']) : $p['cat_en']) ?? ''); ?>
                                 </td>
                                 <td class="text-end text-muted small">
                                     <?php echo format_currency($p['purchase_price']); ?>
