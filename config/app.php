@@ -18,14 +18,14 @@ if (file_exists($ota_ver_file)) {
 $need_mig = false;
 if ($ota_commit !== '' && get_setting('last_migrated_commit', '') !== $ota_commit) {
     $need_mig = true;
-} elseif (get_setting('schema_mig_v8', '') !== '1') {
+} elseif (get_setting('schema_mig_v9', '') !== '1') {
     $need_mig = true;
 }
 if ($need_mig) {
     require_once __DIR__ . '/migrate.php';
     $mig_res = run_system_migrations();
-    if (file_exists(__DIR__ . '/../database/migrations/007_fix_negative_opening_ledgers.php') && empty($mig_res['errors'])) {
-        set_setting('schema_mig_v8', '1');
+    if (file_exists(__DIR__ . '/../database/migrations/008_sync_opening_ledger_rows.php') && empty($mig_res['errors'])) {
+        set_setting('schema_mig_v9', '1');
     }
     if ($ota_commit !== '') {
         set_setting('last_migrated_commit', $ota_commit);
